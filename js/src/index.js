@@ -2461,6 +2461,12 @@ function _init() {
   $(document).on('shiny:connected', () => {
     // 1. Register all message handlers first
     window.shidashi._register_shiny();
+  });
+  // shiny.js triggers 'shiny:connected' before it sends its `init` message,
+  // and Shiny for Python rejects inputs that arrive before `init`. The
+  // session is initialized once the server's `config` message arrives, which
+  // can only happen after `init` was sent.
+  $(document).on('shiny:sessioninitialized', () => {
     // 2. NOW mark as connected and drain the queue
     window.shidashi.shiny_connected = true;
     window.shidashi.ensureShiny();

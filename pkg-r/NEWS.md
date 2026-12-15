@@ -1,6 +1,7 @@
 # shidashi 0.3.2
 
 * The `R` package moved to the `pkg-r/` folder of the `GitHub` repository, which now also holds the `Python` package; install the development version with `pak::pak("dipterix/shidashi/pkg-r")`. The `JavaScript` build files (`package.json`, `esbuild.config.mjs`) moved out of the `bslib-bare` template, so new projects no longer get them; they could not build there, because the sources were never shipped
+* Dashboard pages send their first inputs after the `Shiny` session has started, as `Shiny for Python` requires; `R` apps behave as before
 
 # shidashi 0.3.1
 

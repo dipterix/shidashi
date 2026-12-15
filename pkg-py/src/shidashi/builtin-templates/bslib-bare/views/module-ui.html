@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ view.module_title() }}</title>
+
+  {{ view.include("header.html") }}
+
+</head>
+<body class="{{ view.guess_body_class(view.body_class()) }}">
+
+<nav class="{{ view.nav_class() | join(' ') }}">
+  <ul class="navbar-nav">
+    <li class="nav-item">
+      <a class="nav-link fw-semibold">{{ view.module_title() }}</a>
+    </li>
+  </ul>
+</nav>
+
+<div class="container-fluid py-3">
+
+  {{ view.module_ui() }}
+
+</div>
+
+{{ view.module_drawer() }}
+{{ view.back_top_button("rocket") }}
+
+{{ view.include("footer.html") }}
+</body>
+</html>

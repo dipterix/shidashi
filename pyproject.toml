@@ -21,6 +21,9 @@ dependencies = [
   "uvicorn",
 ]
 
+[project.scripts]
+shidashi = "shidashi._cli:main"
+
 [project.optional-dependencies]
 dev = ["pytest", "ruff", "pyright", "build"]
 

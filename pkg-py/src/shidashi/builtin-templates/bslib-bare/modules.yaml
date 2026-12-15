@@ -1,0 +1,17 @@
+divider:
+  Extras:
+    order: 50
+
+modules:
+  getstarted:
+    order: 1
+    icon: "rocket"
+    label: "Get Started"
+  filestructure:
+    order: 52
+    icon: "folder-open"
+    label: "File Structure"
+  page500:
+    order: 53
+    icon: "exclamation-triangle"
+    label: "Error 500"
