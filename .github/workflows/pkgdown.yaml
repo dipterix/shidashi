@@ -1,10 +1,13 @@
 # Workflow derived from https://github.com/r-lib/actions/tree/v2/examples
 # Need help debugging build failures? Start at https://github.com/r-lib/actions#where-to-find-help
+# The R package (and its site) is in pkg-r/
 on:
   push:
     branches: [main, master]
+    paths: ['pkg-r/**', '.github/workflows/pkgdown.yaml']
   pull_request:
     branches: [main, master]
+    paths: ['pkg-r/**', '.github/workflows/pkgdown.yaml']
   release:
     types: [published]
   workflow_dispatch:
@@ -32,10 +35,12 @@ jobs:
         with:
           extra-packages: any::pkgdown, local::.
           needs: website
+          working-directory: pkg-r
 
       - name: Build site
         run: pkgdown::build_site_github_pages(new_process = FALSE, install = FALSE)
         shell: Rscript {0}
+        working-directory: pkg-r
 
       - name: Deploy to GitHub pages 🚀
         if: github.event_name != 'pull_request'
@@ -43,4 +48,4 @@ jobs:
         with:
           clean: false
           branch: gh-pages
-          folder: docs
+          folder: pkg-r/docs

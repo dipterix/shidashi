@@ -1,13 +1,16 @@
-# The stdio proxy shipped as a Claude plugin (inst/mcp-proxy/)
+# The stdio proxy shipped as a Claude plugin (mcp-proxy/ at the root of the
+# repository, next to pkg-r/; the package installs a copy of the proxy only)
 
-# The plugin files are left out of the built package (.Rbuildignore), so
-# these tests only run from the source tree.
+# The plugin files are not part of the built package, so these tests only run
+# from the source tree. R CMD check runs the tests in <pkg>.Rcheck/, which has
+# no DESCRIPTION: a mcp-proxy/ folder next to the check folder is never used.
 plugin_file <- function(...) {
-  inst <- testthat::test_path("..", "..", "inst")
-  if (!dir.exists(inst)) {
+  pkg <- testthat::test_path("..", "..")
+  plugin <- file.path(pkg, "..", "mcp-proxy")
+  if (!file.exists(file.path(pkg, "DESCRIPTION")) || !dir.exists(plugin)) {
     testthat::skip("plugin files are not part of the built package")
   }
-  file.path(inst, "mcp-proxy", ...)
+  file.path(plugin, ...)
 }
 
 skip_without_node <- function() {
@@ -79,16 +82,14 @@ tool_names <- function(response) {
   vapply(response$result$tools, `[[`, "", "name")
 }
 
-test_that("the plugin manifest names the package and its release", {
+test_that("the plugin manifest names the package and has a valid version", {
   manifest <- jsonlite::fromJSON(
     plugin_file(".claude-plugin", "plugin.json"), simplifyVector = FALSE
   )
   expect_identical(manifest$name, "shidashi")
-  # The plugin and the package share major.minor.patch, but the development
-  # number (the fourth part) may differ
-  release <- function(version) format(package_version(version)[, 1:3])
-  expect_identical(release(manifest$version),
-                   release(utils::packageDescription("shidashi")$Version))
+  # The plugin has its own version, bumped when the proxy or the plugin files
+  # change; it does not follow the R or the Python package
+  expect_s3_class(package_version(manifest$version), "package_version")
 })
 
 test_that("the plugin starts the proxy that ships next to it", {

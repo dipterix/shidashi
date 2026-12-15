@@ -1,3 +1,7 @@
+# shidashi 0.3.2
+
+* The `R` package moved to the `pkg-r/` folder of the `GitHub` repository, which now also holds the `Python` package; install the development version with `pak::pak("dipterix/shidashi/pkg-r")`. The `JavaScript` build files (`package.json`, `esbuild.config.mjs`) moved out of the `bslib-bare` template, so new projects no longer get them; they could not build there, because the sources were never shipped
+
 # shidashi 0.3.1
 
 * A `threeBrain` download saves the viewer as it is shown: the control panel values and camera (position, target, up, zoom) the viewer reports replace the ones the render expression sets, so modules no longer need `brain$render()` to save the latest view

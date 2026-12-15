@@ -1,0 +1,13 @@
+url: https://dipterix.org/shidashi/
+template:
+  bootstrap: 5
+
+# The package is in the pkg-r/ folder of the repository, so the "Source"
+# links need the folder; pkgdown fills in none of these once `url` is set
+repo:
+  url:
+    home: https://github.com/dipterix/shidashi/
+    source: https://github.com/dipterix/shidashi/blob/HEAD/pkg-r/
+    issue: https://github.com/dipterix/shidashi/issues/
+    user: https://github.com/
+

@@ -14,9 +14,9 @@ on:
   push:
     branches: [main]
     paths:
-      - 'inst/mcp-proxy/shidashi-proxy.mjs'
+      - 'mcp-proxy/shidashi-proxy.mjs'
       - 'LICENSE.md'
-      - 'inst/mcp-proxy/skills/rave/**'
+      - 'mcp-proxy/skills/rave/**'
   workflow_dispatch:
 
 jobs:

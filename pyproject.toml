@@ -1,0 +1,52 @@
+# The Python package; its sources are in pkg-py/ (the R package is in pkg-r/)
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "shidashi"
+dynamic = ["version"]
+description = "Shiny for Python dashboards made of modules, with an MCP endpoint for AI agents"
+readme = "pkg-py/README.md"
+license = "MIT"
+license-files = ["LICENSE.md"]
+requires-python = ">=3.11"
+authors = [{ name = "Zhengjia Wang", email = "dipterix.wang@gmail.com" }]
+dependencies = [
+  "shiny>=1.8.0",
+  "htmltools",
+  "jinja2",
+  "pyyaml",
+  "starlette",
+  "uvicorn",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff", "pyright", "build"]
+
+[project.urls]
+Homepage = "https://github.com/dipterix/shidashi"
+Issues = "https://github.com/dipterix/shidashi/issues"
+
+[tool.hatch.version]
+path = "pkg-py/src/shidashi/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["pkg-py/src/shidashi"]
+# Source maps stay in the repository, as in the R package
+exclude = ["*.map"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["pkg-py", "LICENSE.md", "pyproject.toml"]
+exclude = ["*.map"]
+
+[tool.ruff]
+src = ["pkg-py/src", "pkg-py/tests"]
+target-version = "py311"
+
+[tool.pyright]
+include = ["pkg-py/src", "pkg-py/tests"]
+pythonVersion = "3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["pkg-py/tests"]

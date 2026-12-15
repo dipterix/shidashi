@@ -3,7 +3,6 @@
 ^\.vscode$
 node_modules$
 ^LICENSE\.md$
-^\.github$
 ^_pkgdown\.yml$
 ^docs$
 ^pkgdown$
@@ -14,13 +13,10 @@ node_modules$
 ^inst/builtin-templates/AdminLTE3-bare/src
 ^inst/builtin-templates/AdminLTE3-bare/www/shidashi/js/shidashi\.js\.map$
 ^inst/builtin-templates/AdminLTE3-bare/www/bootstrap/js/bootstrap\.bundle\.min\.js\.map$
-^inst/builtin-templates/bslib-bare/node_modules
-^inst/builtin-templates/bslib-bare/src
 ^inst/builtin-templates/bslib-bare/www/shidashi/js/index\.js\.map$
 ^inst/builtin-templates/bslib-bare/www/shidashi/css/shidashi\.css\.map$
 ^inst/builtin-templates/bslib-bare/www/stream$
 ^inst/screenshots$
-^inst/stream-viz-src$
 ^cran-comments\.md$
 ^CRAN-RELEASE$
 ^ui\.R$
@@ -29,8 +25,4 @@ node_modules$
 ^TODO.*\.md$
 inst/builtin-templates/[^/\\]+/www/stream$
 ^\.lintr$
-^\.claude-plugin$
-^inst/mcp-proxy/\.claude-plugin$
-^inst/mcp-proxy/\.mcp\.json$
 ^inst/builtin-templates/[^/]+/(Rplots\.pdf|_rs_job\.R|global\.R|ui\.R)$
-^inst/mcp-proxy/skills$
