@@ -116,7 +116,7 @@ remove_html_class <- function(target, class) {
 #' @export
 guess_body_class <- function(cls) {
   if (missing(cls)) {
-    cls <- "fancy-scroll-y darm-mode"
+    cls <- "fancy-scroll-y dark-mode"
   } else {
     cls <- unlist(strsplit(paste(cls, collapse = " "), " "))
     combine_class(cls[startsWith(cls, "fancy-scroll-") | cls %in% "dark-mode"])
