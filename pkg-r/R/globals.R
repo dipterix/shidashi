@@ -451,6 +451,10 @@ register_session <- function(session) {
               # Unfortunate we cannot set it back since the state has to remain changed
               theme <- list(fg = theme$foreground %||% "#000000",
                             bg = theme$background %||% "#FFFFFF")
+              # par() opens a graphics device when none is open (an empty
+              # `Rplots.pdf` when R runs without a screen device): only
+              # change a device that is already open
+              if (do.call("dev.cur", list()) == 1) { return() }
               do.call("par", list(
                 fg = theme$fg,
                 bg = theme$bg,

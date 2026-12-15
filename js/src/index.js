@@ -1447,6 +1447,11 @@ class ShidashiApp {
       document.body.classList.add('in-iframe');
     }
 
+    // Remove stored session data older than one day (`_storageDuration`) and
+    // keep at most 1000 entries. Every page does this, including a dashboard
+    // shown inside another frame (an IDE viewer)
+    this.cleanLocalStorage().catch(() => {});
+
     // Listen for postMessage from child iframes (e.g. switch_module)
     if (window.self === window.top) {
       window.addEventListener('message', (evt) => {

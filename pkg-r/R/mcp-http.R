@@ -91,6 +91,8 @@ mcp_app_records_dir <- function() {
 #' Writes `<app_id>.json` with the app id, app directory, host, port,
 #' process id, and start time, and fixes the id returned by `mcp_app_id()`
 #' for this process. The proxy ignores records whose process has exited.
+#' Except on Windows, also removes those records, with their
+#' `logs/server-info.log`.
 #' @return the record path, invisibly
 #' @noRd
 mcp_write_app_record <- function(port, appdir, host = "127.0.0.1",
@@ -120,8 +122,30 @@ mcp_write_app_record <- function(port, appdir, host = "127.0.0.1",
 
   mcp_write_server_info(appdir, record, started = started)
 
-  # Keep the 20 newest records; the proxy skips the ones whose process is gone
   records <- list.files(records_dir, pattern = "\\.json$", full.names = TRUE)
+
+  # Apps that were killed or crashed never ran `shiny::onStop()`: remove the
+  # records whose process has exited, with their `logs/server-info.log`, as
+  # the proxy does with the records when it lists apps. `tools::psnice()`
+  # only reads a process's priority; `NA` means no such process, and a
+  # process of another user counts as running, as in the proxy. Not on
+  # Windows: there `psnice()` gives `NA` for a process it may not query (an
+  # app run as administrator), which would count as exited
+  if (.Platform$OS.type != "windows") {
+    for (other_path in records) {
+      other <- tryCatch(jsonlite::read_json(other_path),
+                        error = function(e) NULL)
+      other_pid <- suppressWarnings(as.integer(other$pid))
+      if (length(other_pid) == 1L && !is.na(other_pid) &&
+          is.na(tools::psnice(other_pid))) {
+        mcp_remove_app_files(other_path, mcp_server_info_path(other$appdir),
+                             pid = other_pid)
+      }
+    }
+    records <- list.files(records_dir, pattern = "\\.json$", full.names = TRUE)
+  }
+
+  # Keep the 20 newest records; the proxy skips the ones whose process is gone
   if (length(records) > 20L) {
     mtime <- file.info(records, extra_cols = FALSE)$mtime
     unlink(records[order(mtime, decreasing = TRUE)][-seq_len(20L)])
@@ -178,10 +202,11 @@ mcp_write_server_info <- function(appdir, record, started = Sys.time()) {
   invisible(path)
 }
 
-# Remove the app record and server info of this process; files that name
-# another process (an app started since in the same folder) stay
-mcp_remove_app_files <- function(record_path, info_path) {
-  pid <- Sys.getpid()
+# Remove the app record and server info of process `pid` (by default this
+# process); files that name another process (an app started since in the
+# same folder) stay
+mcp_remove_app_files <- function(record_path, info_path, pid = Sys.getpid()) {
+  pid <- as.integer(pid)
   record_pid <- tryCatch(jsonlite::read_json(record_path)$pid,
                          error = function(e) NULL)
   if (identical(as.integer(record_pid), pid)) {

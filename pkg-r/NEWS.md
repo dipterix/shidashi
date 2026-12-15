@@ -6,6 +6,9 @@
 * `shiny_progress()` with `outputId`: `close()` and `reset()` now reach a progress bar inside a module, as `inc()` already did
 * A module whose entry in `modules.yaml` has extra keys (passed on in its sidebar link) keeps its link's `shiny-module` attribute, so `switch_module` finds the module and the sidebar highlights it
 * A sidebar group without `order` in `modules.yaml` sorts like a module without one, instead of adding dividers labelled `NA`
+* A theme change sets the colors of a graphics device only when one is open, instead of opening one: apps run without a screen device (with `Rscript`, for example) no longer leave an empty `Rplots.pdf` in the folder they run from
+* When an app starts, it removes the app records and `logs/server-info.log` files left by apps that were killed or crashed, which could not remove them on stopping (not on Windows)
+* With `enable_input_broadcast()`, pages remove the shared input data kept in the browser once it is more than a day old, and keep at most the 1000 newest entries. Each dashboard visit can add an entry, and none was ever removed
 
 # shidashi 0.3.1
 
