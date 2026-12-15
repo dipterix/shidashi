@@ -121,7 +121,7 @@ shiny_progress <- function(
     close <- function(message = "Finished") {
       closed <<- TRUE
       session$sendCustomMessage("shidashi.set_progress", list(
-        outputId = outputId,
+        outputId = session$ns(outputId),
         value = max,
         max = max,
         description = message
@@ -140,7 +140,7 @@ shiny_progress <- function(
       }
       current <<- value
       session$sendCustomMessage("shidashi.set_progress", list(
-        outputId = outputId,
+        outputId = session$ns(outputId),
         value = current,
         max = max,
         description = detail

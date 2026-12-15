@@ -95,7 +95,9 @@ adminlte_sidebar <- function(root_path = template_root(),
   }
   group_icons <- sapply(groups, function(x) { ifelse(length(x$icon) == 1, x$icon, "") })
   group_badge <- sapply(groups, function(x) { ifelse(length(x$badge) == 1, x$badge, "") })
-  group_order <- sapply(groups, function(x) { ifelse(length(x$order) == 1, x$order, NA) })
+  # A group without `order` sorts like a module without one (an `NA` here
+  # gave the dividers `NA` labels)
+  group_order <- sapply(groups, function(x) { ifelse(length(x$order) == 1, x$order, 9999L) })
   group_open <- sapply(groups, function(x) { isTRUE(x$open) })
   groups <- names(groups)
 

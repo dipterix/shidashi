@@ -3,6 +3,9 @@
 * The `R` package moved to the `pkg-r/` folder of the `GitHub` repository, which now also holds the `Python` package; install the development version with `pak::pak("dipterix/shidashi/pkg-r")`. The `JavaScript` build files (`package.json`, `esbuild.config.mjs`) moved out of the `bslib-bare` template, so new projects no longer get them; they could not build there, because the sources were never shipped
 * Dashboard pages send their first inputs after the `Shiny` session has started, as `Shiny for Python` requires; `R` apps behave as before
 * With `enable_input_broadcast()`, a page that has no inputs of its own, such as the dashboard page, no longer sends `shidashi`'s internal inputs. It used to store the shared session data inside itself, so the data kept in the browser doubled within seconds until the browser refused to store more
+* `shiny_progress()` with `outputId`: `close()` and `reset()` now reach a progress bar inside a module, as `inc()` already did
+* A module whose entry in `modules.yaml` has extra keys (passed on in its sidebar link) keeps its link's `shiny-module` attribute, so `switch_module` finds the module and the sidebar highlights it
+* A sidebar group without `order` in `modules.yaml` sorts like a module without one, instead of adding dividers labelled `NA`
 
 # shidashi 0.3.1
 
