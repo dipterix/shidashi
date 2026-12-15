@@ -512,10 +512,12 @@ register_session <- function(session) {
         inputs <- shiny::reactiveValuesToList(session$input)
         nms <- names(inputs)
 
+        # Never broadcast the internal `@...@` inputs: `@shidashi@` holds the
+        # stored session itself, which would then nest and grow without end
         sel <- !startsWith(nms, "@")
         nms <- nms[sel]
+        inputs <- inputs[sel]
         if (length(nms) > 0) {
-          inputs <- inputs[sel]
           names(inputs) <- session$ns(nms)
         }
         sig <- session$cache$get("shidashi_input_signature", NULL)
