@@ -8,7 +8,7 @@
 pkg-r/inst/builtin-templates/bslib-bare/
 ```
 
-The repository holds the R package in `pkg-r/` and the Python package (a port to Shiny for Python, in progress) in `pkg-py/`. The browser code both packages ship is built from `js/`, and the Claude plugin (the MCP stdio proxy) is in `mcp-proxy/`.
+The repository holds the R package in `pkg-r/` and the Python package (a port to Shiny for Python, in progress) in `pkg-py/`. The browser code both packages ship is built from `js/`, and the Claude plugin (the MCP stdio proxy) is in `mcp-proxy/`. From the repository root, `npm run build` builds the browser code and both packages, and `npm test` runs every check (see the root `README.md`).
 
 ## Building the bslib-bare Template
 
@@ -38,7 +38,7 @@ cd js && npm run watch
 cd js && npm install
 ```
 
-**Always run `npm run build` after any changes to files under `js/src/`.** Do NOT use manual `node -e` or `npx esbuild` one-liners. After editing `mcp-proxy/shidashi-proxy.mjs` or `js/static/`, run `node js/sync.mjs`.
+**Always run `cd js && npm run build` (or `npm run build:js` from the repository root) after any changes to files under `js/src/`.** Do NOT use manual `node -e` or `npx esbuild` one-liners. After editing `mcp-proxy/shidashi-proxy.mjs` or `js/static/`, run `node js/sync.mjs`.
 
 The `StreamViz` widget is built separately: `cd js/stream-viz && npm run build` writes `pkg-r/inst/htmlwidgets/lib/stream-viz/stream_main.js`.
 

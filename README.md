@@ -17,35 +17,41 @@ This repository holds the `R` package (on `CRAN`) and a port to Shiny for
 
 ## Development
 
-`R` package, from the repository root:
-
-```r
-devtools::load_all("pkg-r")
-devtools::test("pkg-r")
-devtools::check("pkg-r")
-```
-
-`Python` package (3.11 or newer), from the repository root, with the virtual
-environment active (`pyright` looks up imports with the `python` it finds
-first):
+Set up once, from the repository root (`Python` 3.11 or newer):
 
 ```sh
+npm --prefix js ci
+npm --prefix js/stream-viz ci
 python3 -m venv .venv
-source .venv/bin/activate     # Windows: .venv\Scripts\activate
-pip install -e ".[dev]"
-pytest
-ruff check pkg-py
-pyright
+.venv/bin/pip install -e ".[dev]"     # Windows: .venv\Scripts\pip
+Rscript -e 'devtools::install_dev_deps("pkg-r")'
 ```
 
-Browser code: edit `js/src/`, then build. The build copies the bundle into
-both packages (`js/sync.mjs`); commit the copies with the sources.
+Then build and test everything from the repository root:
 
-```sh
-cd js
-npm ci
-npm run build
-```
+| Command | What it runs |
+|---|---|
+| `npm run build` | `build:js`, then `build:r`, then `build:py` |
+| `npm run build:js` | the `js/` and `js/stream-viz/` bundles, copied into both packages |
+| `npm run build:r` | `document`, then the `R` source package, into `dist/r/` |
+| `npm run build:py` | the `Python` wheel and source archive, into `dist/py/` |
+| `npm run document` | `devtools::document("pkg-r")`: the `R` help pages and `NAMESPACE` |
+| `npm test` | `test:js`, then `test:r`, then `test:py`; stops at the first failure |
+| `npm run test:js` | `node js/sync.mjs --check`: the copies in both packages match their sources |
+| `npm run test:r` | `devtools::test("pkg-r")` |
+| `npm run test:py` | `ruff check pkg-py`, `pyright`, then `pytest` |
+
+The `Python` steps run in the active virtual environment, or else in `.venv`
+(through `tools/venv.mjs`), so it need not be active. To run the `Python` tools
+by hand, activate it first (`source .venv/bin/activate`; Windows:
+`.venv\Scripts\activate`): `pyright` looks up imports with the `python` it
+finds first. The root `package.json` holds only these scripts; it has no
+dependencies to install. For interactive work in `R`, use
+`devtools::load_all("pkg-r")`; for a full `R CMD check`,
+`devtools::check("pkg-r")`.
+
+Browser code: edit `js/src/`, then run `npm run build:js`. The build copies the
+bundle into both packages (`js/sync.mjs`); commit the copies with the sources.
 
 Images (`js/static/`) and the proxy (`mcp-proxy/shidashi-proxy.mjs`) have one
 source each, too: after editing them, run `node js/sync.mjs`. To list copies
