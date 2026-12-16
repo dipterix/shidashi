@@ -1,6 +1,7 @@
-"""The bslib-bare template's HTML: R's page files, copied from pkg-r by
-js/sync.mjs, and blocks that the R subset parses."""
+"""The bslib-bare template's HTML: R's page files, copied from pkg-r at build
+time by pkg-py/hatch_build.py, and blocks that the R subset parses."""
 
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -8,9 +9,8 @@ import pytest
 from _helpers import BUILTIN, FIXTURES
 from shidashi._template import Templates
 
-R_TEMPLATE = Path(__file__).resolve().parents[2] / "pkg-r" / "inst" / "builtin-templates" / "bslib-bare"
-# What js/sync.mjs copies from R's template; pkg-py's views/module-ui.html is its own
-SHARED = ["index.html", "views", "modules/page500/module-ui.html"]
+ROOT = Path(__file__).resolve().parents[2]
+R_TEMPLATE = ROOT / "pkg-r" / "inst" / "builtin-templates" / "bslib-bare"
 
 
 def _files(root: Path, entry: str) -> list[str]:
@@ -24,11 +24,24 @@ def _files(root: Path, entry: str) -> list[str]:
 
 @pytest.mark.skipif(not R_TEMPLATE.is_dir(), reason="needs pkg-r from the repository")
 def test_shared_files_match_r():
-    shared = [name for entry in SHARED for name in _files(R_TEMPLATE, entry)]
+    # What the build copies from R's template (pyproject.toml), except the
+    # source maps, which the wheel leaves out; pkg-py's views/module-ui.html
+    # is its own
+    config = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    entries = config["tool"]["hatch"]["build"]["hooks"]["custom"]["shared"]
+    shared = [
+        name
+        for entry in entries
+        for name in _files(R_TEMPLATE, entry)
+        if not name.endswith(".map")
+    ]
     assert "views/header.html" in shared
+    assert "www/shidashi/js/index.js" in shared
     assert "views/module-ui.html" not in shared
     for name in shared:
-        assert (BUILTIN / name).read_bytes() == (R_TEMPLATE / name).read_bytes(), name
+        # an editable install keeps the copies of its last build
+        same = (BUILTIN / name).read_bytes() == (R_TEMPLATE / name).read_bytes()
+        assert same, f"{name} differs from R's; run `pip install -e .` again"
     # pkg-py's views are R's views plus its module frame
     assert _files(BUILTIN, "views") == sorted([*_files(R_TEMPLATE, "views"), "views/module-ui.html"])
 

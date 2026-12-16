@@ -4,7 +4,8 @@ from importlib import metadata, resources
 
 import shidashi
 
-# The bslib-bare template's www/ folder, a copy made by js/sync.mjs
+# The bslib-bare template's www/ folder, which the build copies from R's
+# template (pkg-py/hatch_build.py)
 WWW = resources.files("shidashi") / "builtin-templates" / "bslib-bare" / "www"
 
 

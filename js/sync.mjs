@@ -1,9 +1,10 @@
-// Copy what both packages ship from its single source in this repository:
-// the browser bundle built from js/src, the images in js/static, the MCP
-// proxy in mcp-proxy/, and the page files of R's bslib-bare template, which
-// the Python package runs as they are (both packages run one template
-// syntax). The copies are committed, so the R package (pkg-r) and the Python
-// package (pkg-py) each build on their own.
+// Copy what the packages ship from its single source in this repository:
+// the browser bundle built from js/src and the images in js/static, into R's
+// bslib-bare template, and the MCP proxy in mcp-proxy/, into both packages.
+// The copies are committed, so the R package (pkg-r) builds on its own. The
+// Python package runs the page files and www/ of R's bslib-bare template as
+// they are (both packages run one template syntax): its build copies them
+// from pkg-r (pkg-py/hatch_build.py), so they are not copied here.
 //
 //   node js/sync.mjs           make every copy an exact mirror of its source
 //   node js/sync.mjs --check   list the copies that differ; exit 1 if any do
@@ -15,8 +16,8 @@
 // it into the source first.
 //
 // `npm run build` (esbuild.config.mjs) runs the copy after every build.
-// A fresh clone has no js/dist/ yet: --check then compares the R and the
-// Python copies of the built files with each other.
+// A fresh clone has no js/dist/ yet: --check then skips the built files,
+// which have one copy each (assets-check.yaml builds and compares them).
 //
 // No dependencies, so CI can run --check before `npm ci`.
 
@@ -26,33 +27,29 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-const R_TPL = 'pkg-r/inst/builtin-templates/bslib-bare';
-const PY_TPL = 'pkg-py/src/shidashi/builtin-templates/bslib-bare';
-const R_WWW = `${R_TPL}/www`;
-const PY_WWW = `${PY_TPL}/www`;
+const R_WWW = 'pkg-r/inst/builtin-templates/bslib-bare/www';
 
 // Each source (a file or a folder) and its copies, relative to the
 // repository root. `built` marks the output of `npm run build`, which is not
-// committed. `keep` names files directly inside a copied folder that belong
-// to the copy: they are never compared, deleted or overwritten.
+// committed.
 export const COPIES = [
   {
     from: 'js/dist/shidashi/js',
-    to: [`${R_WWW}/shidashi/js`, `${PY_WWW}/shidashi/js`],
+    to: [`${R_WWW}/shidashi/js`],
     built: true,
   },
   {
     from: 'js/dist/shidashi/css',
-    to: [`${R_WWW}/shidashi/css`, `${PY_WWW}/shidashi/css`],
+    to: [`${R_WWW}/shidashi/css`],
     built: true,
   },
   {
     from: 'js/static/img',
-    to: [`${R_WWW}/shidashi/img`, `${PY_WWW}/shidashi/img`],
+    to: [`${R_WWW}/shidashi/img`],
   },
   {
     from: 'js/static/favicon.ico',
-    to: [`${R_WWW}/favicon.ico`, `${PY_WWW}/favicon.ico`],
+    to: [`${R_WWW}/favicon.ico`],
   },
   {
     from: 'mcp-proxy/shidashi-proxy.mjs',
@@ -60,21 +57,6 @@ export const COPIES = [
       'pkg-r/inst/mcp-proxy/shidashi-proxy.mjs',
       'pkg-py/src/shidashi/mcp-proxy/shidashi-proxy.mjs',
     ],
-  },
-  // R's page files. pkg-py has its own module frame (views/module-ui.html),
-  // which shows a module's py-shiny UI
-  {
-    from: `${R_TPL}/index.html`,
-    to: [`${PY_TPL}/index.html`],
-  },
-  {
-    from: `${R_TPL}/views`,
-    to: [`${PY_TPL}/views`],
-    keep: ['module-ui.html'],
-  },
-  {
-    from: `${R_TPL}/modules/page500/module-ui.html`,
-    to: [`${PY_TPL}/modules/page500/module-ui.html`],
   },
 ];
 
@@ -103,9 +85,8 @@ function listFiles(rel) {
 const join = (rel, file) => (file ? `${rel}/${file}` : rel);
 const read = (rel) => fs.readFileSync(path.join(root, rel));
 
-// How the copy at `b` differs from `a`, one line per file; files named in
-// `keep` belong to the copy and are skipped
-function compare(a, b, keep = []) {
+// How the copy at `b` differs from `a`, one line per file
+function compare(a, b) {
   const filesA = listFiles(a);
   const filesB = listFiles(b);
   if (filesA === null) return [`${a}: missing`];
@@ -113,7 +94,6 @@ function compare(a, b, keep = []) {
   const problems = [];
   const inB = new Set(filesB);
   for (const file of filesA) {
-    if (keep.includes(file)) continue;
     if (!inB.has(file)) {
       problems.push(`${join(b, file)}: missing`);
     } else if (!read(join(a, file)).equals(read(join(b, file)))) {
@@ -122,32 +102,21 @@ function compare(a, b, keep = []) {
   }
   const inA = new Set(filesA);
   for (const file of filesB) {
-    if (!inA.has(file) && !keep.includes(file)) {
+    if (!inA.has(file)) {
       problems.push(`${join(b, file)}: extra file, not in ${a}`);
     }
   }
   return problems;
 }
 
-// Replace the copy at `to` with an exact copy of `from`, except the files
-// named in `keep`, which stay as they are
-function mirror(from, to, keep = []) {
-  const src = path.join(root, from);
+// Replace the copy at `to` with an exact copy of `from`
+function mirror(from, to) {
   const dest = path.join(root, to);
-  if (keep.length > 0 && fs.existsSync(dest)) {
-    for (const name of fs.readdirSync(dest)) {
-      if (!keep.includes(name)) {
-        fs.rmSync(path.join(dest, name), { recursive: true, force: true });
-      }
-    }
-  } else {
-    fs.rmSync(dest, { recursive: true, force: true });
-  }
+  fs.rmSync(dest, { recursive: true, force: true });
   fs.mkdirSync(path.dirname(dest), { recursive: true });
-  fs.cpSync(src, dest, {
+  fs.cpSync(path.join(root, from), dest, {
     recursive: true,
-    filter: (file) =>
-      !IGNORED.has(path.basename(file)) && !keep.includes(path.relative(src, file)),
+    filter: (file) => !IGNORED.has(path.basename(file)),
   });
 }
 
@@ -170,11 +139,11 @@ function uncopiedBuildOutput() {
 // Returns { ok, problems }: problems lists what is missing or differs.
 export function sync({ check = false, force = false } = {}) {
   const problems = [];
-  for (const { from, to, built, keep = [] } of COPIES) {
+  for (const { from, to, built } of COPIES) {
     if (listFiles(from) === null) {
       if (check && built) {
         // Not built yet (a fresh clone): the copies must at least agree
-        for (const other of to.slice(1)) problems.push(...compare(to[0], other, keep));
+        for (const other of to.slice(1)) problems.push(...compare(to[0], other));
       } else {
         problems.push(
           `${from}: missing` + (built ? '; run `npm run build` in js/ first' : '')
@@ -183,12 +152,12 @@ export function sync({ check = false, force = false } = {}) {
       continue;
     }
     if (check) {
-      for (const dest of to) problems.push(...compare(from, dest, keep));
+      for (const dest of to) problems.push(...compare(from, dest));
       continue;
     }
     // A copy that does not exist yet holds no change
     const present = to.filter((dest) => listFiles(dest) !== null);
-    const drift = present.slice(1).flatMap((other) => compare(present[0], other, keep));
+    const drift = present.slice(1).flatMap((other) => compare(present[0], other));
     if (drift.length > 0 && !force) {
       problems.push(
         ...drift,
@@ -198,7 +167,7 @@ export function sync({ check = false, force = false } = {}) {
       );
       continue;
     }
-    for (const dest of to) mirror(from, dest, keep);
+    for (const dest of to) mirror(from, dest);
   }
   problems.push(...uncopiedBuildOutput());
   return { ok: problems.length === 0, problems };
@@ -221,8 +190,7 @@ if (isScript) {
         'sync: the package copies are out of date. If a copy holds a change you ' +
           'want to keep (from a merge, or an edit), move it into its source first. ' +
           'Then run `npm run build` in js/, or `node js/sync.mjs` after editing ' +
-          "js/static, mcp-proxy/ or R's bslib-bare pages (index.html, views/, " +
-          'modules/page500/module-ui.html)'
+          'js/static or mcp-proxy/'
       );
     }
     process.exit(1);
@@ -230,7 +198,6 @@ if (isScript) {
   console.log(
     check
       ? 'sync: every package copy matches its source'
-      : "sync: copied the bundle, the images and the proxy into pkg-r and pkg-py, and R's " +
-          'bslib-bare pages into pkg-py'
+      : 'sync: copied the bundle and the images into pkg-r, and the proxy into pkg-r and pkg-py'
   );
 }

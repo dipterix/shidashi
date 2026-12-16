@@ -13,7 +13,8 @@ const buildOptions = {
     path.resolve(__dirname, 'src/shidashi.scss'),
   ],
   bundle: true,
-  // Not committed: sync.mjs copies the build into the R and Python packages
+  // Not committed: sync.mjs copies the build into the R package, and the
+  // Python package's build copies it from there
   outdir: path.resolve(__dirname, 'dist/shidashi'),
   // JS goes to js/, CSS goes to css/
   entryNames: '[ext]/[name]',

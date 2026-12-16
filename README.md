@@ -32,12 +32,12 @@ Then build and test everything from the repository root:
 | Command | What it runs |
 |---|---|
 | `npm run build` | `build:js`, then `build:r`, then `build:py` |
-| `npm run build:js` | the `js/` and `js/stream-viz/` bundles, copied into both packages |
+| `npm run build:js` | the `js/` and `js/stream-viz/` bundles, copied into the `R` package |
 | `npm run build:r` | `document`, then the `R` source package, into `dist/r/` |
 | `npm run build:py` | the `Python` wheel and source archive, into `dist/py/` |
 | `npm run document` | `devtools::document("pkg-r")`: the `R` help pages and `NAMESPACE` |
 | `npm test` | `test:js`, then `test:r`, then `test:py`; stops at the first failure |
-| `npm run test:js` | `node js/sync.mjs --check`: the copies in both packages match their sources |
+| `npm run test:js` | `node js/sync.mjs --check`: the copies in the packages match their sources |
 | `npm run test:r` | `devtools::test("pkg-r")` |
 | `npm run test:py` | `ruff check pkg-py`, `pyright`, then `pytest` |
 
@@ -51,7 +51,15 @@ dependencies to install. For interactive work in `R`, use
 `devtools::check("pkg-r")`.
 
 Browser code: edit `js/src/`, then run `npm run build:js`. The build copies the
-bundle into both packages (`js/sync.mjs`); commit the copies with the sources.
+bundle into the `R` package (`js/sync.mjs`); commit the copies with the sources.
+
+The `bslib-bare` template has one copy in the repository, the `R` package's
+(`pkg-r/inst/builtin-templates/bslib-bare/`). The `Python` package runs its page
+files and `www/` as they are: its build (`pkg-py/hatch_build.py`, files listed
+in `pyproject.toml`) copies them into the package at every `pip install` and
+`python -m build`, and the copies are gitignored. An editable install
+(`pip install -e .`) keeps the copies of its last build: after editing those
+files or rebuilding the bundle, run it again (`pytest` fails until you do).
 
 Images (`js/static/`) and the proxy (`mcp-proxy/shidashi-proxy.mjs`) have one
 source each, too: after editing them, run `node js/sync.mjs`. To list copies

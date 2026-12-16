@@ -1,6 +1,8 @@
 # The browser bundle, its images and the MCP proxy have one source each (js/
-# and mcp-proxy/); js/sync.mjs copies them into pkg-r/ and pkg-py/, and the
-# copies are committed. This check fails when a copy is out of date, or when a
+# and mcp-proxy/); js/sync.mjs copies the bundle and the images into pkg-r/,
+# and the proxy into pkg-r/ and pkg-py/, and the copies are committed (the
+# Python build copies R's bundle, see pkg-py/hatch_build.py). This check
+# fails when a copy is out of date, or when a
 # clean build from the locked dependencies gives files other than the
 # committed ones.
 name: assets-check

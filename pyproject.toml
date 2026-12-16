@@ -44,6 +44,20 @@ exclude = ["*.map"]
 only-include = ["pkg-py", "LICENSE.md", "pyproject.toml"]
 exclude = ["*.map"]
 
+# The files of R's bslib-bare template (pkg-r/inst/builtin-templates/
+# bslib-bare) that the Python package runs as they are. The repository keeps
+# R's copy only: pkg-py/hatch_build.py copies them into the package at every
+# build, and .gitignore lists the copies.
+[tool.hatch.build.hooks.custom]
+path = "pkg-py/hatch_build.py"
+shared = [
+  "index.html",
+  "views",
+  "modules/page500/module-ui.html",
+  "www/favicon.ico",
+  "www/shidashi",
+]
+
 [tool.ruff]
 src = ["pkg-py/src", "pkg-py/tests"]
 target-version = "py311"
