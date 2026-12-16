@@ -16,6 +16,10 @@ from _helpers import FIXTURES, render, skeleton
         ("module=getstarted&shared_id=fixturesharedid", "getstarted.html", True),
         ("module=page500&shared_id=fixturesharedid", "page500.html", False),
         ("module=nope&shared_id=fixturesharedid", "404.html", False),
+        ("module=card&shared_id=fixturesharedid", "card.html", True),
+        ("module=widgets&shared_id=fixturesharedid", "widgets.html", True),
+        ("module=demo&shared_id=fixturesharedid", "demo.html", True),
+        ("module=session_events&shared_id=fixturesharedid", "session_events.html", True),
     ],
 )
 def test_page_matches_r(template_app, query, fixture, skip_content):

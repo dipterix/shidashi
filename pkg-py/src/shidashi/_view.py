@@ -1,13 +1,14 @@
-"""The object templates see as ``view``: page settings, and the pieces R's
-templates make with shidashi functions."""
+"""The page's view: what the names in a template's blocks call. Page settings,
+and the pieces that R's templates make with shidashi functions, under R's
+names (``page_title()`` calls ``view.page_title()``, and
+``shidashi::include_view()`` calls ``view.include_view()``)."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING
 
-from htmltools import HTMLDependency, Tag, TagList, tags
-from markupsafe import Markup
+from htmltools import HTML, HTMLDependency, Tag, TagList, tags
 from shiny import module, ui
 from starlette.requests import Request
 
@@ -19,11 +20,7 @@ from ._modules import (
     read_settings,
     sidebar_entries,
 )
-from ._template import (
-    DEPS_PLACEHOLDER,
-    PAGE_HTML_DEPENDENCY_NAMES,
-    resolve_dependencies,
-)
+from ._template import PAGE_HTML_DEPENDENCY_NAMES, resolve_dependencies
 from .ui import as_badge, as_icon
 
 if TYPE_CHECKING:
@@ -44,28 +41,29 @@ def _drawer(output_id: str) -> TagList:
 
 
 class View:
-    """What a page's template sees as ``view``.
+    """The page's view: a name in a template's blocks that is not one of the
+    template's variables is looked up here, with dots as underscores
+    (``page_title()`` calls ``view.page_title()``, ``shidashi::include_view()``
+    calls ``view.include_view()``). Names starting with ``_`` are not reachable.
 
     Each page render gets a new view. Subclass it to change the page settings
     (``page_title()``, ``body_class()`` and the others; the defaults are the
-    bslib-bare template's) and pass the subclass to ``shidashi.App(view=)``.
+    bslib-bare template's) or to add functions for your templates, and pass
+    the subclass to ``shidashi.App(view=)``.
 
     Parameters
     ----------
     app
         The App that renders the page.
     request
-        The page's request; the 404 page shows ``view.request.url.query``.
+        The page's request. Templates see it as the variable ``.request``, as
+        in R: ``.request$QUERY_STRING`` is the query with its ``?``.
     module_id
         The module the page shows (``?module=<id>``), or ``None`` on the index
-        page.
+        page. Templates see it as ``.module_id``.
     shared_id
         The id shared by the pages of one dashboard window (``?shared_id=``).
-
-    Attributes
-    ----------
-    error
-        The error that the 500 page shows; ``None`` on other pages.
+        Templates see it as ``.shared_id``.
     """
 
     def __init__(
@@ -75,9 +73,10 @@ class View:
         self.request = request
         self.module_id = module_id
         self.shared_id = shared_id
-        self.error: object = None
         self._bootstrap = False
         self._dependencies: list[HTMLDependency] = []
+        # The variables of the templates being rendered, innermost last
+        self._frames: list[dict[str, object]] = []
 
     # ---- Page settings (R: the template's R/common.R) ----
 
@@ -107,10 +106,24 @@ class View:
 
     # ---- Template pieces ----
 
-    def include(self, file: str, **context: object) -> Markup:
-        """Render ``views/<file>``; it sees ``view`` and ``context`` (R: include_view())."""
-        template = self.app.env.get_template(f"views/{file}")
-        return Markup(template.render({"view": self, **context}))
+    def include_view(
+        self, file: str, _env: Mapping[str, object] | None = None, **variables: object
+    ) -> TagList:
+        """``views/<file>``, rendered with the variables of the template that
+        calls it, as R's ``shidashi::include_view()`` does.
+
+        ``_env`` (R's ``.env``, as in ``.env = list(error = ...)``) replaces
+        those variables. Named arguments are added to them; R ignores them.
+        """
+        if not (self.app.templates.root / "views" / file).is_file():
+            raise FileNotFoundError(f"Cannot find views/{file}")
+        if _env is not None:
+            scope = dict(_env)
+        else:
+            scope = dict(self._frames[-1]) if self._frames else {}
+        scope.update(variables)
+        html, deps = self.app.templates.render(f"views/{file}", scope, self)
+        return TagList(HTML(html), *deps)
 
     def bslib_dependency(self) -> str:
         """Put Bootstrap 5 on the page, as py-shiny's page functions do.
@@ -120,37 +133,32 @@ class View:
         self._bootstrap = True
         return ""
 
-    def head_content(self) -> Markup:
-        """Where the page's scripts and styles go; every page's ``<head>`` needs
-        it (R: shiny::headContent())."""
-        return Markup(DEPS_PLACEHOLDER)
-
-    def sidebar(self) -> Markup:
-        """The sidebar menu that modules.yaml describes (R: adminlte_sidebar())."""
-        entries = sidebar_entries(read_settings(self.app.root), self.shared_id)
-        rendered: list[str] = []
+    def adminlte_sidebar(self, shared_id: str | None = None) -> TagList:
+        """The sidebar menu that modules.yaml describes; its links carry
+        ``shared_id`` (by default the page's) (R: adminlte_sidebar())."""
+        shared_id = self.shared_id if shared_id is None else shared_id
+        entries = sidebar_entries(read_settings(self.app.root), shared_id)
+        rendered: list[Tag | TagList] = []
         for entry in entries:
             if isinstance(entry, Divider):
-                divider = tags.li(tags.span(entry.name), class_="nav-header nav-divider")
-                rendered.append(str(divider))
+                rendered.append(tags.li(tags.span(entry.name), class_="nav-header nav-divider"))
             elif isinstance(entry, MenuItem):
                 rendered.append(self._menu_item(entry))
             else:
-                items = [self._menu_item(item) for item in entry.items]
                 rendered.append(
-                    self.include(
+                    self.include_view(
                         "menu-item-dropdown.html",
                         text=entry.name,
                         icon=as_icon(entry.icon, "nav-icon fas"),
                         badge=as_badge(entry.badge),
                         active=entry.open,
-                        sub_items=Markup("\n".join(items)),
+                        sub_items=TagList(*[self._menu_item(item) for item in entry.items]),
                     )
                 )
-        return Markup("\n".join(rendered))
+        return TagList(*rendered)
 
-    def _menu_item(self, item: MenuItem) -> Markup:
-        return self.include(
+    def _menu_item(self, item: MenuItem) -> TagList:
+        return self.include_view(
             "menu-item.html",
             text=item.label,
             href=item.href,
@@ -160,6 +168,11 @@ class View:
             target="_blank",
             module=item.module_id,
         )
+
+    def ns(self, id: str | None = None) -> str:
+        """R's ``ns()``: ``"<module_id>-<id>"`` on a module page, and the module
+        id without ``id``. On the index page, ``id`` itself."""
+        return "-".join(part for part in (self.module_id, id) if part is not None)
 
     def module_title(self) -> str:
         """The module's label in modules.yaml; empty on the index page."""

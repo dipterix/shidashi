@@ -1,80 +1,63 @@
-"""The bslib-bare template's HTML: no R left, valid Jinja, and pages that see
-only `view`."""
+"""The bslib-bare template's HTML: R's page files, copied from pkg-r by
+js/sync.mjs, and blocks that the R subset parses."""
 
-import re
-from importlib import resources
 from pathlib import Path
 
-import jinja2
-import jinja2.meta
+import pytest
 
-from shidashi._template import make_environment
+from _helpers import BUILTIN, FIXTURES
+from shidashi._template import Templates
 
-TPL = Path(str(resources.files("shidashi") / "builtin-templates" / "bslib-bare"))
-FIXTURES = Path(__file__).parent / "fixtures" / "r"
-
-# Pages rendered with only `view` in scope
-PAGES = [
-    "index.html",
-    "views/module-ui.html",
-    "views/404.html",
-    "views/500.html",
-    "views/header.html",
-    "modules/page500/module-ui.html",
-]
-# R that the templates used to call; none of it may be left
-R_TOKENS = re.compile(
-    r"shidashi::|paste\(|ifelse\(|local\(|%in%|get0\(|headContent\(|\bFALSE\b|\bTRUE\b"
-    r"|\.shared_id|\.request\$|<-"
-)
-EXPRESSION = re.compile(r"\{\{.*?\}\}|\{%.*?%\}", re.DOTALL)
+R_TEMPLATE = Path(__file__).resolve().parents[2] / "pkg-r" / "inst" / "builtin-templates" / "bslib-bare"
+# What js/sync.mjs copies from R's template; pkg-py's views/module-ui.html is its own
+SHARED = ["index.html", "views", "modules/page500/module-ui.html"]
 
 
-def _html_files() -> list[Path]:
-    return sorted(p for p in TPL.rglob("*.html") if "www" not in p.relative_to(TPL).parts)
+def _files(root: Path, entry: str) -> list[str]:
+    path = root / entry
+    if not path.is_dir():
+        return [entry]
+    return sorted(
+        p.relative_to(root).as_posix() for p in path.rglob("*") if p.is_file() and p.name != ".DS_Store"
+    )
 
 
-def _undeclared(name: str) -> set[str]:
-    env = make_environment(TPL)
-    return jinja2.meta.find_undeclared_variables(env.parse((TPL / name).read_text()))
+@pytest.mark.skipif(not R_TEMPLATE.is_dir(), reason="needs pkg-r from the repository")
+def test_shared_files_match_r():
+    shared = [name for entry in SHARED for name in _files(R_TEMPLATE, entry)]
+    assert "views/header.html" in shared
+    assert "views/module-ui.html" not in shared
+    for name in shared:
+        assert (BUILTIN / name).read_bytes() == (R_TEMPLATE / name).read_bytes(), name
+    # pkg-py's views are R's views plus its module frame
+    assert _files(BUILTIN, "views") == sorted([*_files(R_TEMPLATE, "views"), "views/module-ui.html"])
 
 
-def test_templates_have_no_r_calls():
-    files = _html_files()
-    assert files
-    for path in files:
-        for expr in EXPRESSION.findall(path.read_text()):
-            assert not R_TOKENS.search(expr), f"{path.relative_to(TPL)}: {expr}"
-
-
-def test_templates_parse_as_jinja():
-    env = make_environment(TPL)
-    files = _html_files()
-    assert files
-    for path in files:
-        env.parse(path.read_text())
-
-
-def test_pages_only_use_view():
-    for name in PAGES:
-        assert _undeclared(name) == {"view"}, name
-
-
-def test_menu_views_use_their_arguments():
-    assert _undeclared("views/menu-item.html") == {
-        "href",
-        "active",
-        "target",
-        "module",
-        "text",
-        "icon",
-        "badge",
-    }
-    assert _undeclared("views/menu-item-dropdown.html") == {"active", "icon", "text", "sub_items"}
+def test_every_block_parses():
+    names = [
+        p.relative_to(BUILTIN).as_posix()
+        for p in sorted(BUILTIN.rglob("*.html"))
+        if "www" not in p.relative_to(BUILTIN).parts
+    ]
+    assert "views/module-ui.html" in names
+    assert "views/card.html" in names
+    templates = Templates(BUILTIN)
+    for name in names:
+        templates.parse(name)
 
 
 def test_r_fixtures_exist():
-    for name in ("sidebar", "index", "getstarted", "page500", "404"):
+    for name in (
+        "sidebar",
+        "index",
+        "getstarted",
+        "page500",
+        "404",
+        "card",
+        "widgets",
+        "demo",
+        "session_events",
+    ):
         assert (FIXTURES / f"{name}.html").is_file(), name
     assert (FIXTURES / "modules.yaml").is_file()
     assert (FIXTURES / "sidebar.html").read_text().count("shidashi-nav-link") == 14

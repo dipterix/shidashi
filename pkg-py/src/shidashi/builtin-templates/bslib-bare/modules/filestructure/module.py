@@ -14,6 +14,7 @@ mydashboard/
 |   |-- footer.html
 |   |-- module-ui.html    the frame of module pages
 |   |-- menu-item.html    sidebar links (and menu-item-dropdown.html)
+|   |-- card.html         markup of components (and card2.html, info-box.html, ...)
 |   `-- 404.html          error pages (and 500.html)
 |-- modules/
 |   |-- __init__.py
@@ -46,20 +47,36 @@ def module_server(input, output, session):
 """
 
 FRAME_CODE = """
-<body class="{{ view.guess_body_class(view.body_class()) }}">
-<nav class="{{ view.nav_class() | join(' ') }}">
-  <a class="nav-link fw-semibold">{{ view.module_title() }}</a>
+<body class="{{ shidashi::guess_body_class(body_class()) }}">
+<nav class="{{ paste(nav_class(), collapse = ' ') }}">
+  <a class="nav-link fw-semibold">{{ module_title() }}</a>
 </nav>
 <div class="container-fluid py-3">
-  {{ view.module_ui() }}
+  {{ module_ui() }}
 </div>
-{{ view.module_drawer() }}
-{{ view.back_top_button("rocket") }}
-{{ view.include("footer.html") }}
+{{ shidashi::module_drawer() }}
+{{ shidashi::back_top_button("rocket") }}
+{{ shidashi::include_view("footer.html") }}
 </body>
 """
 
+SYNTAX_CODE = """
+<!-- A name is a template variable, or else a method of the page's view:
+     page_title() calls view.page_title() (AppView in app.py) -->
+<title>{{ page_title() }}</title>
+
+<!-- shidashi::f() calls view.f() too. The view sees this template's
+     variables: .request, .shared_id and .module_id -->
+{{ shidashi::include_view("header.html") }}
+
+<!-- R's functions, if/else, <-, local() and %in% -->
+<body class="{{ paste(body_class(), collapse = ' ') }}">
+<nav class="{{ ifelse('dark-mode' %in% sidebar_class(), 'dark', 'light') }}">
+{{ local({ logo <- page_logo('normal'); if (is.null(logo)) '' else logo }) }}
+"""
+
 SERVER_CODE = """
+import shidashi
 from shiny import module, reactive, render
 
 
@@ -68,7 +85,9 @@ def module_server(input, output, session):
     # Runs once for each open page of the module: state made here is per page
     clicks = reactive.value(0)
 
-    @reactive.effect
+    # @reactive.effect that shows an error as a notification, where
+    # py-shiny would close the page's session
+    @shidashi.effect
     @reactive.event(input.add)
     def _():
         clicks.set(clicks() + 1)
@@ -138,6 +157,20 @@ def module_ui() -> ui.TagList:
             " A module that needs another frame has its own"
             " modules/<module_id>/module-ui.html; the Error 500 module has one.",
             FRAME_CODE,
+            "html",
+        ),
+        ui.hr(),
+        _section(
+            "Template syntax",
+            "Blocks in {{ }} are R, so the R package runs the same files. A name"
+            " is a template variable, else a method of the page's view"
+            " (page_title() calls view.page_title()), else one of these R"
+            " functions: paste, paste0, ifelse, is.null, nzchar, length, HTML,"
+            " get0, local, c, list, combine_class, headContent. Text is escaped;"
+            " HTML() and tags are not. Other R, such as function, loops or [,"
+            " stops the page with an error that names the file and the line:"
+            " write a method in AppView instead and call it from the template.",
+            SYNTAX_CODE,
             "html",
         ),
         ui.hr(),

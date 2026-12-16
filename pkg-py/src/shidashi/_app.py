@@ -1,29 +1,43 @@
 """The App: serves a template's pages and starts the server of the module a
-page shows (R: adminlte_ui(), load_module() and the template's server.R)."""
+page shows (R: adminlte_ui(), load_module() and the template's server.R).
+Errors in module code show as toasts and leave the session open."""
 
 from __future__ import annotations
 
+import functools
+import inspect
 import logging
 import os
 import sys
 import traceback
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast, overload
 
 import shiny
-from markupsafe import escape
+from htmltools import html_escape
 from shiny import Inputs, Outputs, Session, module, reactive, render, ui
-from shiny.session import session_context
+from shiny.session import get_current_session, session_context
+from shiny.types import (
+    MISSING,
+    MISSING_TYPE,
+    NotifyException,
+    SafeException,
+    SilentException,
+)
 from starlette.requests import Request
 from starlette.types import Receive, Scope, Send
 
+from ._events import SessionEntry, register_session
 from ._modules import import_module, module_dirs, parse_query
-from ._template import DEPS_PLACEHOLDER, make_environment
+from ._notification import show_notification
+from ._template import DEPS_PLACEHOLDER, Templates
 from ._view import View
 
 if TYPE_CHECKING:
-    # Only for type hints: py-shiny does not export the type of ui.page_html()
+    # Only for type hints: py-shiny does not export the types that
+    # ui.page_html() and reactive.effect() return
+    from shiny.reactive._reactives import Effect_
     from shiny.ui._page import PageHtmlDocument
 
 _logger = logging.getLogger("shidashi")
@@ -32,6 +46,7 @@ _logger = logging.getLogger("shidashi")
 _ERROR_STYLE = "word-wrap: break-word; white-space: break-spaces;"
 
 ServerFunction = Callable[[Inputs, Outputs, Session], None]
+EffectFunction = Callable[[], None] | Callable[[], Awaitable[None]]
 
 
 class _ShinyApp(shiny.App):
@@ -50,12 +65,20 @@ class App:
         The template folder: ``index.html``, ``views/``, ``modules.yaml``,
         ``modules/<id>/`` and ``www/``.
     view
-        The class whose instance pages see as ``view``: ``shidashi.View`` or a
-        subclass of it.
+        The class of the pages' views, where the names in templates are looked
+        up: ``shidashi.View`` or a subclass of it.
     server
         The app's server function. It should call ``shidashi.run_module(session)``
         to start the server of the module the page shows; without one, the app
         does only that.
+
+    Attributes
+    ----------
+    templates
+        The template files of ``root``, which render the pages.
+
+    The open pages (``shidashi.register_session()``) and their events live on
+    the App, not in the package, so two Apps in one process do not share them.
 
     Notes
     -----
@@ -77,7 +100,9 @@ class App:
         module_dirs(self.root)  # module folders must be named like identifiers
         if str(self.root) not in sys.path:
             sys.path.insert(0, str(self.root))
-        self.env = make_environment(self.root)
+        self.templates = Templates(self.root)
+        # The open pages, by root session id (see _events.py)
+        self._sessions: dict[str, SessionEntry] = {}
         self.view_class = view
         www = self.root / "www"
         self.shiny = _ShinyApp(
@@ -90,23 +115,35 @@ class App:
     def page(self, request: Request) -> PageHtmlDocument:
         """The page for a request: the dashboard (``/``), a module page
         (``/?module=<id>&shared_id=<sid>``), or the 404 or 500 page."""
-        module_id, shared_id = parse_query(request.url.query)
-        view = self.view_class(self, request, module_id, shared_id)
+        query = request.url.query
+        module_id, shared_id = parse_query(query)
+        # The variables R gives pages (R: load_module())
+        variables: dict[str, object] = {
+            ".request": {
+                "QUERY_STRING": f"?{query}" if query else "",
+                "PATH_INFO": request.url.path,
+                "REQUEST_METHOD": request.method,
+            },
+            ".shared_id": shared_id,
+            ".module_id": module_id,
+        }
         try:
             name = self._template_name(module_id)
             if name is None:
                 return _minimal_page("404 Page not found", "Page not found (404)")
-            return self._render(name, view)
+            view = self.view_class(self, request, module_id, shared_id)
+            return self._render(name, variables, view)
         except Exception as error:
             _logger.exception("Cannot render the page %s", request.url)
             text = "".join(traceback.format_exception(error))
+            message = f"Error message:\n{error}\nTraceback:\n{text}"
             view = self.view_class(self, request, module_id, shared_id)
-            view.error = ui.pre(f"Error message:\n{error}\nTraceback:\n{text}", style=_ERROR_STYLE)
+            error_variables = {**variables, "error": ui.pre(message, style=_ERROR_STYLE)}
             try:
-                return self._render("views/500.html", view)
+                return self._render("views/500.html", error_variables, view)
             except Exception:
                 _logger.exception("Cannot render views/500.html")
-                return _minimal_page("500 Error", f"Error message:\n{error}\nTraceback:\n{text}")
+                return _minimal_page("500 Error", message)
 
     def _template_name(self, module_id: str | None) -> str | None:
         if module_id is None:
@@ -117,13 +154,14 @@ class App:
         own = f"modules/{module_id}/module-ui.html"
         return own if (self.root / own).is_file() else "views/module-ui.html"
 
-    def _render(self, name: str, view: View) -> PageHtmlDocument:
-        html = self.env.get_template(name).render({"view": view})
+    def _render(self, name: str, variables: dict[str, object], view: View) -> PageHtmlDocument:
+        html, deps = self.templates.render(name, variables, view)
         if DEPS_PLACEHOLDER not in html:
             raise ValueError(
-                f"{name} must call view.head_content() in its <head> (views/header.html"
+                f"{name} must call headContent() in its <head> (views/header.html"
                 " does): that is where the page's scripts and styles go"
             )
+        view._add_dependencies(deps)
         return ui.page_html(html, extra_deps=view.dependencies())
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -134,8 +172,8 @@ def _minimal_page(title: str, text: str) -> PageHtmlDocument:
     """A page that needs no template file."""
     html = (
         '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
-        f"<title>{escape(title)}</title>\n{DEPS_PLACEHOLDER}\n</head>\n<body>\n"
-        f'<pre style="{_ERROR_STYLE}">{escape(text)}</pre>\n</body>\n</html>\n'
+        f"<title>{html_escape(title)}</title>\n{DEPS_PLACEHOLDER}\n</head>\n<body>\n"
+        f'<pre style="{_ERROR_STYLE}">{html_escape(text)}</pre>\n</body>\n</html>\n'
     )
     return ui.page_html(html)
 
@@ -160,9 +198,10 @@ def run_module(session: Session) -> None:
     """Start the server of the module that the session's page shows.
 
     Call it in the app's server function. On a module page
-    (``?module=<id>``), it fills the drawer with its default text, then calls
-    ``module_server(<id>)`` from ``modules/<id>/module.py`` if that file exists.
-    On the dashboard page it does nothing.
+    (``?module=<id>``), it registers the page (``shidashi.register_session()``),
+    fills the drawer with its default text, then calls ``module_server(<id>)``
+    from ``modules/<id>/module.py`` if that file exists; an error there shows
+    as a toast. On the dashboard page it does nothing.
     """
     app = session.app
     if not isinstance(app, _ShinyApp):
@@ -174,10 +213,115 @@ def run_module(session: Session) -> None:
     if module_id is None:
         return
     with session_context(session):
+        # R: load_module() registers the module's session before its server
+        register_session(session.make_scope(module_id))
         _default_drawer(module_id)
         if (root / "modules" / module_id / "module.py").is_file():
-            import_module(root, module_id).module_server(module_id)
+            try:
+                import_module(root, module_id).module_server(module_id)
+            except Exception as error:  # noqa: BLE001 (logged and shown by _report_error)
+                _report_error(error, session, module_id)
 
 
 def _default_server(input: Inputs, output: Outputs, session: Session) -> None:
     run_module(session)
+
+
+def _report_error(error: BaseException, session: Session | None, where: str) -> None:
+    """Log an error from module code and show it as a toast on the session's
+    page, which stays open (R: RAVE's error_notification()).
+
+    ``req()``'s silent errors are ignored, and py-shiny's ``NotifyException``
+    is raised again for py-shiny to show. ``where`` (the module id) is the
+    toast's subtitle.
+    """
+    if isinstance(error, SilentException):
+        return
+    if isinstance(error, NotifyException):
+        raise error
+    _logger.error("Error in %s", where or "the app's server code", exc_info=error)
+    if session is None:
+        return
+    message = f"{type(error).__name__}: {error}"
+    if session.app.sanitize_errors and not isinstance(error, SafeException):
+        message = session.app.sanitize_error_msg
+    try:
+        show_notification(
+            html_escape(message),
+            title="Error",
+            subtitle=where,
+            type="danger",
+            autohide=True,
+            delay=30000,
+            session=session,
+        )
+    except Exception:
+        _logger.exception("Cannot show the error of %s on the page", where or "the app")
+
+
+def _report_from_effect(error: Exception) -> None:
+    session = get_current_session()
+    _report_error(error, session, str(session.ns) if session is not None else "")
+
+
+def _guarded(fn: EffectFunction) -> EffectFunction:
+    # As py-shiny decides: a coroutine function, or an object whose __call__ is one
+    if inspect.iscoroutinefunction(fn) or inspect.iscoroutinefunction(type(fn).__call__):
+        async_fn = cast(Callable[[], Awaitable[None]], fn)
+
+        @functools.wraps(fn)
+        async def guarded_async() -> None:
+            try:
+                await async_fn()
+            except Exception as error:  # noqa: BLE001 (logged and shown by _report_error)
+                _report_from_effect(error)
+
+        return guarded_async
+
+    @functools.wraps(fn)
+    def guarded() -> None:
+        try:
+            fn()
+        except Exception as error:  # noqa: BLE001 (logged and shown by _report_error)
+            _report_from_effect(error)
+
+    return guarded
+
+
+@overload
+def effect(fn: EffectFunction) -> Effect_: ...
+
+
+@overload
+def effect(
+    *,
+    suspended: bool = False,
+    priority: int = 0,
+    session: MISSING_TYPE | Session | None = MISSING,
+) -> Callable[[EffectFunction], Effect_]: ...
+
+
+def effect(
+    fn: EffectFunction | None = None,
+    *,
+    suspended: bool = False,
+    priority: int = 0,
+    session: MISSING_TYPE | Session | None = MISSING,
+) -> Effect_ | Callable[[EffectFunction], Effect_]:
+    """``@reactive.effect`` for module code: an error shows as a toast on the
+    page and leaves the session open, where py-shiny would close it.
+
+    Use it as ``@shidashi.effect`` above ``@reactive.event(...)``, or with
+    the arguments of ``reactive.effect()``, as ``@shidashi.effect(priority=1)``.
+    Async functions work too. ``req()`` stops an effect silently, as usual.
+    The error and its traceback go to the ``shidashi`` logger; the toast
+    names the module and shows the error's type and message (with
+    ``sanitize_errors``, py-shiny's sanitized message, unless the error is a
+    ``SafeException``).
+    """
+
+    def make(fn: EffectFunction) -> Effect_:
+        create = reactive.effect(suspended=suspended, priority=priority, session=session)
+        return create(_guarded(fn))
+
+    return make if fn is None else make(fn)

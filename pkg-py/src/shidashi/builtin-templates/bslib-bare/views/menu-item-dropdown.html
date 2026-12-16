@@ -1,5 +1,5 @@
-<li class="shidashi-nav-item shidashi-nav-group{{ ' menu-open' if active else '' }}">
-  <a href="#" class="shidashi-nav-link shidashi-nav-dropdown{{ ' active' if active else '' }}">
+<li class="shidashi-nav-item shidashi-nav-group{{ if(active){' menu-open'}else{''} }}">
+  <a href="#" class="shidashi-nav-link shidashi-nav-dropdown{{ if(active){' active'}else{''} }}">
     {{ icon }}
     <span>
       {{ text }}

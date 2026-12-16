@@ -11,6 +11,13 @@ def _prerequisite() -> ui.Tag:
         ui.h2("Pre-requisite for this tutorial", class_="shidashi-anchor"),
         ui.p("shidashi needs Python 3.11 or newer. Install it with:"),
         html_highlight_code("pip install shidashi", language="bash", hover="overflow-auto"),
+        ui.p(
+            "The plots and tables of the example pages (Cards, Widgets, Demo) use "
+            "matplotlib and pandas. Install them with shidashi's ",
+            ui.tags.code("demo"),
+            " extra:",
+        ),
+        html_highlight_code('pip install "shidashi[demo]"', language="bash", hover="overflow-auto"),
         ui.tags.small("* Click the code to copy it."),
     )
 

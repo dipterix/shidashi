@@ -156,6 +156,28 @@ def module_label(settings: dict[str, Any], module_id: str | None) -> str:
     return _scalar(spec.get("label")) or ""
 
 
+def module_info(settings: dict[str, Any], module_id: str) -> dict[str, str | None] | None:
+    """A module as modules.yaml describes it: ``id``, ``group`` (``None`` for
+    a group that ``groups`` does not list), ``label``, ``icon``, ``badge`` and
+    ``url`` (``"/?<other keys>&module=<id>"``); ``None`` for a module that
+    modules.yaml does not list (R: module_info())."""
+    modules = _mapping(settings.get("modules"))
+    if module_id not in modules:
+        return None
+    spec = _mapping(modules[module_id])
+    groups = {str(name) for name in _mapping(settings.get("groups")) if str(name) != ""}
+    group = spec.get("group")
+    extra = [(str(key), str(value)) for key, value in spec.items() if key not in _ITEM_KEYS]
+    return {
+        "id": module_id,
+        "group": group if isinstance(group, str) and group in groups else None,
+        "label": _scalar(spec.get("label")) or "",
+        "icon": _scalar(spec.get("icon")) or "",
+        "badge": _scalar(spec.get("badge")) or "",
+        "url": "/?" + urlencode([*extra, ("module", module_id)]),
+    }
+
+
 def sidebar_entries(
     settings: dict[str, Any], shared_id: str
 ) -> list[Divider | MenuItem | MenuGroup]:

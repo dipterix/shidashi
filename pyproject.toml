@@ -15,7 +15,6 @@ authors = [{ name = "Zhengjia Wang", email = "dipterix.wang@gmail.com" }]
 dependencies = [
   "shiny>=1.8.0",
   "htmltools",
-  "jinja2",
   "pyyaml",
   "starlette",
   "uvicorn",
@@ -25,7 +24,9 @@ dependencies = [
 shidashi = "shidashi._cli:main"
 
 [project.optional-dependencies]
-dev = ["pytest", "ruff", "pyright", "build"]
+# The example pages' plots and tables (Cards, Widgets, Demo)
+demo = ["matplotlib", "pandas"]
+dev = ["pytest", "ruff", "pyright", "build", "matplotlib", "pandas"]
 
 [project.urls]
 Homepage = "https://github.com/dipterix/shidashi"

@@ -1,5 +1,5 @@
 <li class="shidashi-nav-item">
-  <a href="{{ href }}" class="shidashi-nav-link{{ ' active' if active else '' }}" target="{{ target }}" shiny-module="{{ module }}" title="{{ text }}">
+  <a href="{{ href }}" class="shidashi-nav-link{{ if(active){' active'}else{''} }}" target="{{ target }}" shiny-module="{{ module }}" title="{{ text }}">
     {{ icon }}
     <span>
       {{ text }}

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>404 Page not found</title>
-  {{ view.include("header.html") }}
+  {{ shidashi::include_view("header.html") }}
 </head>
 <body class="hold-transition">
 <div class="shidashi-wrapper">
@@ -25,12 +25,12 @@
         <div>
           <h3><i class="fas fa-exclamation-triangle text-warning"></i> Oops! Page not found.</h3>
           <p>We could not find the page.</p>
-          <pre style="word-break: break-all; white-space: break-spaces;">{{ view.request.url.query }}</pre>
+          <pre style="word-break: break-all; white-space: break-spaces;">{{ .request$QUERY_STRING }}</pre>
         </div>
       </div>
     </section>
   </div>
 </div>
-{{ view.include("footer.html") }}
+{{ shidashi::include_view("footer.html") }}
 </body>
 </html>

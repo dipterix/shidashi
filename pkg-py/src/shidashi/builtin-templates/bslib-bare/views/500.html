@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>500 Error</title>
-  {{ view.include("header.html") }}
+  {{ shidashi::include_view("header.html") }}
 </head>
 <body class="hold-transition">
 <div class="shidashi-wrapper">
@@ -25,12 +25,12 @@
         <div>
           <h3><i class="fas fa-exclamation-triangle text-danger"></i> Oops! Something went wrong.</h3>
           <p>The module you requested does not work properly.<br/>Here's the error message:</p>
-          <p>{{ view.error }}</p>
+          <p>{{ error }}</p>
         </div>
       </div>
     </section>
   </div>
 </div>
-{{ view.include("footer.html") }}
+{{ shidashi::include_view("footer.html") }}
 </body>
 </html>

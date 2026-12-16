@@ -81,7 +81,8 @@ def as_badge(badge: str | Tag | None = None) -> Tag | str:
         tag = copy.deepcopy(badge)
         tag.attrs["class"] = _combine_class(str(tag.attrs.get("class", "")), "right badge")
         return tag
+    # spaced as R writes it, so badges in a row have a gap between them
     parts = badge.split("|")
     if len(parts) > 1:
-        return tags.span(parts[0], class_=f"right badge {parts[1]}")
-    return tags.span(parts[0], class_="right badge")
+        return tags.span(parts[0], class_=f"right badge {parts[1]}", _add_ws=True)
+    return tags.span(parts[0], class_="right badge", _add_ws=True)

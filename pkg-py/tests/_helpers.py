@@ -1,14 +1,24 @@
-"""Helpers for the tests: the builtin template, requests, page rendering, and
-DOM skeletons for comparing pages with R's."""
+"""Helpers for the tests: the builtin template, requests, page rendering,
+sessions that record what they send, and DOM skeletons for comparing pages
+with R's."""
 
 from __future__ import annotations
 
+import asyncio
+import json
 import re
 import runpy
+from collections.abc import Callable
 from html.parser import HTMLParser
 from importlib import resources
 from pathlib import Path
+from typing import Any
 
+from shiny import reactive
+from shiny._connection import MockConnection
+from shiny.bookmark import RestoreContext
+from shiny.session import Session, session_context
+from shiny.session._session import AppSession
 from starlette.requests import Request
 
 import shidashi
@@ -53,6 +63,57 @@ def load_app(root: Path) -> shidashi.App:
     app = runpy.run_path(str(root / "app.py"))["app"]
     assert isinstance(app, shidashi.App)
     return app
+
+
+class RecordingConnection(MockConnection):
+    """A connection that keeps what the session sends, and whether the
+    session closed it."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.messages: list[dict[str, Any]] = []
+        self.closed = False
+
+    async def send(self, message: str) -> None:
+        self.messages.append(json.loads(message))
+
+    async def close(self, code: int, reason: str | None) -> None:
+        self.closed = True
+
+
+def make_session(app: shidashi.App, query: str = "") -> tuple[AppSession, RecordingConnection]:
+    """A session of ``app`` for the page ``/?<query>``, and its connection.
+    py-shiny makes it as for a browser, so it has its own id and can close."""
+    conn = RecordingConnection()
+    session = app.shiny._create_session(conn)
+    session.input[".clientdata_url_search"]._set(f"?{query}" if query else "")
+    return session, conn
+
+
+def start_outputs(session: AppSession) -> None:
+    """Make ``session`` send its outputs' values and errors, as py-shiny does
+    once the browser's "init" message arrives."""
+    session.bookmark._set_restore_context(RestoreContext())  # type: ignore[attr-defined]
+    session._output_flush_enabled = True
+
+
+def run_in_session(session: Session, fn: Callable[[], object] | None = None) -> None:
+    """Run ``fn`` in ``session``, inside an event loop as py-shiny runs server
+    code (sending from sync code needs one), then run the effects that are
+    due."""
+
+    async def run() -> None:
+        if fn is not None:
+            with session_context(session), reactive.isolate():
+                fn()
+        await reactive.flush()
+
+    asyncio.run(run())
+
+
+def custom(conn: RecordingConnection, type: str) -> list[dict[str, Any]]:
+    """The payloads of the custom messages of ``type`` that ``conn`` got."""
+    return [m["custom"][type] for m in conn.messages if type in m.get("custom", {})]
 
 
 class _Skeleton(HTMLParser):

@@ -3,17 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{{ view.module_title() }}</title>
+  <title>{{ module_title() }}</title>
 
-  {{ view.include("header.html") }}
+  {{ shidashi::include_view("header.html") }}
 
 </head>
-<body class="{{ view.guess_body_class(view.body_class()) }}">
+<body class="{{ shidashi::guess_body_class(body_class()) }}">
 
-<nav class="{{ view.nav_class() | join(' ') }}">
+<nav class="{{ paste(nav_class(), collapse = ' ') }}">
   <ul class="navbar-nav">
     <li class="nav-item">
-      <a class="nav-link fw-semibold">{{ view.module_title() }}</a>
+      <a class="nav-link fw-semibold">{{ module_title() }}</a>
     </li>
   </ul>
 </nav>
@@ -28,12 +28,12 @@
         Check the application logs for details.
       </p>
       <a href="/" class="btn btn-primary">
-        {{ view.as_icon("home") }} Go to Home
+        {{ shidashi::as_icon("home") }} Go to Home
       </a>
     </div>
   </div>
 </div>
 
-{{ view.include("footer.html") }}
+{{ shidashi::include_view("footer.html") }}
 </body>
 </html>
