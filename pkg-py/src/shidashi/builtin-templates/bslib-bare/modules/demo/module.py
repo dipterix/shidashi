@@ -2,6 +2,9 @@
 page's theme (R: modules/demo/).
 
 The plots need matplotlib and the tables pandas: ``pip install "shidashi[demo]"``.
+The tables show pandas' ``DataFrame.to_html()`` with ``render.ui``. That is the
+html ``render.table()`` makes, but ``render.table()`` also needs Jinja2, which
+the extra does not install.
 """
 
 from __future__ import annotations
@@ -13,7 +16,7 @@ import string
 from collections import Counter
 from typing import TYPE_CHECKING, cast
 
-from htmltools import Tag, TagList
+from htmltools import HTML, Tag, TagList
 from shiny import Inputs, Outputs, Session, module, reactive, render, ui
 
 import shidashi
@@ -84,27 +87,35 @@ def module_server(input: Inputs, output: Outputs, session: Session) -> None:
         return fig
 
     # two decimals, as R's renderTable() shows doubles
-    @render.table(
-        classes="table shiny-table table-hover table-sm w-100",
-        float_format="{:.2f}".format,
-    )
-    def sales_table() -> object:
+    @render.ui
+    def sales_table() -> HTML:
         import pandas as pd
 
-        return pd.DataFrame(SALES_TABLE)
+        return HTML(
+            pd.DataFrame(SALES_TABLE).to_html(
+                index=False,
+                classes="table shiny-table table-hover table-sm w-100",
+                border=0,
+                float_format="{:.2f}".format,
+            )
+        )
 
     # two decimals, as R's renderTable() shows doubles
-    @render.table(
-        classes="table shiny-table table-striped table-sm w-100",
-        float_format="{:.2f}".format,
-    )
-    def iris_plot_data() -> object:
+    @render.ui
+    def iris_plot_data() -> HTML:
         import pandas as pd
 
         columns, species = iris()
         data = pd.DataFrame({**columns, "Species": species})
         selected = data["Petal.Width"] > input.iris_threshold()
-        return data.loc[selected, ["Petal.Length", "Petal.Width", "Species"]]
+        return HTML(
+            data.loc[selected, ["Petal.Length", "Petal.Width", "Species"]].to_html(
+                index=False,
+                classes="table shiny-table table-striped table-sm w-100",
+                border=0,
+                float_format="{:.2f}".format,
+            )
+        )
 
     @reactive.calc
     def iris_selected() -> list[int]:
@@ -218,8 +229,8 @@ def module_server(input: Inputs, output: Outputs, session: Session) -> None:
     def summary_hint() -> Tag | None:
         return _hint(NO_ANALYSIS) if analysis() is None else None
 
-    @render.table(classes="table shiny-table w-100")
-    def summary_table() -> object:
+    @render.ui
+    def summary_table() -> HTML | None:
         import pandas as pd
 
         data = analysis()
@@ -227,4 +238,5 @@ def module_server(input: Inputs, output: Outputs, session: Session) -> None:
             return None  # summary_hint says why
         counts = Counter(data[0])
         names = sorted(counts)
-        return pd.DataFrame({"name": names, "num": [counts[name] for name in names]})
+        summary = pd.DataFrame({"name": names, "num": [counts[name] for name in names]})
+        return HTML(summary.to_html(index=False, classes="table shiny-table w-100", border=0))

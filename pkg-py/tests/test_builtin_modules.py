@@ -338,3 +338,10 @@ def test_tables_show_decimals_as_r(template_app, module_id, table, number):
     cells = re.findall(r"<td>([^<]*)</td>", html)
     assert any(re.fullmatch(number, cell) for cell in cells), cells[:12]
     assert not any(re.fullmatch(r"\d+\.\d", cell) for cell in cells), cells[:12]
+
+
+def test_demo_summary_table_shows_after_the_analysis(template_app):
+    # the refresh tool runs the analysis (about 2 s of progress steps)
+    conn = _open_page(template_app, "demo", {"refresh": ActionButtonValue(1)})
+    assert _errors(conn) == {}
+    assert "<td>A</td>" in str(_values(conn)["demo-summary_table"])

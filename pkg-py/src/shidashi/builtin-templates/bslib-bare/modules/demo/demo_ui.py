@@ -82,7 +82,7 @@ def ui_demo_monthly() -> Tag:
                 "Sales Report",
                 flip_box(
                     front=ui.output_plot("sales_report", height="100%"),
-                    back=ui.output_table("sales_table"),
+                    back=ui.output_ui("sales_table"),
                     class_="fill",
                 ),
                 class_body="height-300",
@@ -147,7 +147,7 @@ def ui_demo_details() -> Tag:
                         ui.output_plot("iris_plot", height="100%"),
                         class_="fill-width height-450 min-height-450 resize-vertical",
                     ),
-                    back=ui.output_table("iris_plot_data"),
+                    back=ui.output_ui("iris_plot_data"),
                 ),
                 ui.div(
                     ui.input_slider(
@@ -169,7 +169,7 @@ def ui_demo_details() -> Tag:
                 ),
                 ui.div(
                     ui.output_ui("summary_hint"),
-                    ui.output_table("summary_table"),
+                    ui.output_ui("summary_table"),
                     class_="fill position-absolute overflow-auto",
                 ),
                 names=["Histogram", "Summary"],

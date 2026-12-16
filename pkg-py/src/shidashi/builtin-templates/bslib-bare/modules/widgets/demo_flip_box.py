@@ -4,7 +4,7 @@ import asyncio
 import math
 import random
 
-from htmltools import Tag
+from htmltools import HTML, Tag
 from shiny import Inputs, Outputs, Session, reactive, render, ui
 
 import shidashi
@@ -80,7 +80,7 @@ def ui_flip_card() -> Tag:
                 ),
                 back=ui.div(
                     ui.p("The data used to generate the figure"),
-                    ui.output_table("flip_card_table"),
+                    ui.output_ui("flip_card_table"),
                     class_="padding-20",
                 ),
             ),
@@ -139,9 +139,17 @@ def server_flip_box(input: Inputs, output: Outputs, session: Session) -> None:
         return fig
 
     # two decimals, as R's renderTable() shows doubles
-    @render.table(float_format="{:.2f}".format)
-    def flip_card_table() -> object:
+    # (render.ui: render.table() makes the same html but also needs Jinja2)
+    @render.ui
+    def flip_card_table() -> HTML:
         import pandas as pd
 
         columns, species = iris()
-        return pd.DataFrame({**columns, "Species": species})
+        return HTML(
+            pd.DataFrame({**columns, "Species": species}).to_html(
+                index=False,
+                classes="table shiny-table w-auto",
+                border=0,
+                float_format="{:.2f}".format,
+            )
+        )
