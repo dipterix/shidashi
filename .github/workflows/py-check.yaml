@@ -4,10 +4,10 @@ name: py-check
 on:
   push:
     branches: [main, py]
-    paths: ['pkg-py/**', 'pyproject.toml', '.github/workflows/py-check.yaml']
+    paths: ['pkg-py/**', 'pyproject.toml', 'inst/builtin-templates/bslib-bare/**', '.github/workflows/py-check.yaml']
   pull_request:
     branches: [main]
-    paths: ['pkg-py/**', 'pyproject.toml', '.github/workflows/py-check.yaml']
+    paths: ['pkg-py/**', 'pyproject.toml', 'inst/builtin-templates/bslib-bare/**', '.github/workflows/py-check.yaml']
 
 permissions:
   contents: read

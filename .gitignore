@@ -12,7 +12,7 @@ ui.R
 junk
 .venv
 .vscode
-pkg-r/inst/builtin-templates/*/www/stream/**
+inst/builtin-templates/*/www/stream/**
 pkg-py/src/shidashi/builtin-templates/*/www/stream/**
 comments/
 TODO.md
@@ -28,7 +28,7 @@ __pycache__/
 /dist/
 /build/
 
-# Browser build output; js/sync.mjs copies it into pkg-r/
+# Browser build output; js/sync.mjs copies it into inst/
 /js/dist/
 
 # R's bslib-bare files that the Python build copies into pkg-py

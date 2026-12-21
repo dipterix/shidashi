@@ -1,6 +1,6 @@
 # The browser bundle, its images and the MCP proxy have one source each (js/
-# and mcp-proxy/); js/sync.mjs copies the bundle and the images into pkg-r/,
-# and the proxy into pkg-r/ and pkg-py/, and the copies are committed (the
+# and mcp-proxy/); js/sync.mjs copies the bundle and the images into inst/,
+# and the proxy into inst/ and pkg-py/, and the copies are committed (the
 # Python build copies R's bundle, see pkg-py/hatch_build.py). This check
 # fails when a copy is out of date, or when a
 # clean build from the locked dependencies gives files other than the
@@ -41,6 +41,6 @@ jobs:
 
       - name: The build gives the committed files
         run: |
-          git diff --exit-code -- pkg-r pkg-py
-          git status --porcelain -- pkg-r pkg-py
-          test -z "$(git status --porcelain -- pkg-r pkg-py)"
+          git diff --exit-code -- inst pkg-py
+          git status --porcelain -- inst pkg-py
+          test -z "$(git status --porcelain -- inst pkg-py)"

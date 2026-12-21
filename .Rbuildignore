@@ -1,6 +1,22 @@
 ^.*\.Rproj$
 ^\.Rproj\.user$
 ^\.vscode$
+^\.github$
+^\.claude-plugin$
+^\.venv$
+^\.pytest_cache$
+^\.ruff_cache$
+^\.superpowers$
+^pkg-py$
+^pyproject\.toml$
+^js$
+^mcp-proxy$
+^package\.json$
+^package-lock\.json$
+^tools$
+^dist$
+^build$
+^BUGS\.md$
 node_modules$
 ^LICENSE\.md$
 ^_pkgdown\.yml$
@@ -29,3 +45,4 @@ node_modules$
 inst/builtin-templates/[^/\\]+/www/stream$
 ^\.lintr$
 ^inst/builtin-templates/[^/]+/(Rplots\.pdf|_rs_job\.R|global\.R|ui\.R)$
+^inst/builtin-templates/[^/]+/logs$
