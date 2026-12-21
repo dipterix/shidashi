@@ -492,7 +492,7 @@ resolve_session_module_id <- function(session) {
 resolve_comments_dir <- function(storage_path = NULL, session = NULL) {
   if (length(storage_path) == 1L && is.character(storage_path) &&
       !is.na(storage_path) && nzchar(storage_path)) {
-    return(normalizePath(storage_path, mustWork = FALSE))
+    return(normalizePath(storage_path, winslash = "/", mustWork = FALSE))
   }
   module_id <- resolve_session_module_id(session)
   if (length(module_id) == 1L && nzchar(module_id) &&
@@ -501,11 +501,11 @@ resolve_comments_dir <- function(storage_path = NULL, session = NULL) {
     if (length(root) == 1L && nzchar(root)) {
       mod_dir <- file.path(root, "modules", module_id)
       if (dir.exists(mod_dir)) {
-        return(normalizePath(file.path(mod_dir, "comments"), mustWork = FALSE))
+        return(file.path(normalizePath(mod_dir, winslash = "/", mustWork = TRUE), "comments"))
       }
     }
   }
-  normalizePath(file.path(getwd(), "comments"), mustWork = FALSE)
+  normalizePath(file.path(getwd(), "comments"), winslash = "/", mustWork = FALSE)
 }
 
 snapshot_session_inputs <- function(session, exclude_inputs = character(),
@@ -716,7 +716,7 @@ comment_store <- function(path, tags = character()) {
     stop("`path` must be a non-empty directory path.", call. = FALSE)
   }
   store <- new.env(parent = emptyenv())
-  store$path <- normalizePath(path, mustWork = FALSE)
+  store$path <- normalizePath(path, winslash = "/", mustWork = FALSE)
   store$summaries <- new_fastmap()
   store$tags <- normalize_comment_tags(tags)
   store$version <- shiny::reactiveVal(0L)
@@ -1148,7 +1148,7 @@ comment_store <- function(path, tags = character()) {
 
 # Resolve or create a shared CommentStore for `comments_dir`
 get_or_create_comment_store <- function(comments_dir, tags = character()) {
-  key <- normalizePath(comments_dir, mustWork = FALSE)
+  key <- normalizePath(comments_dir, winslash = "/", mustWork = FALSE)
   globals <- get_shidashi_globals()
   if (is.environment(globals) && is_shidashi_fastmap(globals$comment_stores)) {
     if (globals$comment_stores$has(key)) {

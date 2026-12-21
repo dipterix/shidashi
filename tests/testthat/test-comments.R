@@ -369,7 +369,7 @@ test_that("render(..., enable_comments = TRUE/FALSE) configures and auto-enables
   # Default storage path resolves inside modules/alpha/comments
   st <- get_session_comment_store(mock_on$session)
   expect_identical(
-    normalizePath(st$path, mustWork = FALSE),
-    file.path(normalizePath(root, mustWork = TRUE), "modules", "alpha", "comments")
+    normalizePath(st$path, winslash = "/", mustWork = FALSE),
+    file.path(normalizePath(root, winslash = "/", mustWork = TRUE), "modules", "alpha", "comments")
   )
 })
