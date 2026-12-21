@@ -23,19 +23,22 @@
 - **Zeno Rocha**. Contributor, copyright holder.  
   Clipboard.js library
 
+- **modern-screenshot contributors**. Copyright holder.  
+  modern-screenshot library
+
 ## Citation
 
 Source:
-[`DESCRIPTION`](https://github.com/dipterix/shidashi/blob/v0.3.1/DESCRIPTION)
+[`DESCRIPTION`](https://github.com/dipterix/shidashi/blob/main/DESCRIPTION)
 
 Wang Z (2026). *shidashi: A Shiny Dashboard Template Modular System with
-Chat Bot Support*. R package version 0.3.1,
+Chat Bot Support*. R package version 0.3.1.1,
 <https://dipterix.org/shidashi/>.
 
     @Manual{,
       title = {shidashi: A Shiny Dashboard Template Modular System with Chat Bot Support},
       author = {Zhengjia Wang},
       year = {2026},
-      note = {R package version 0.3.1},
+      note = {R package version 0.3.1.1},
       url = {https://dipterix.org/shidashi/},
     }

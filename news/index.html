@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">shidashi</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.1.1</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -29,11 +29,25 @@
   <main id="main" class="col-md-9"><div class="page-header">
 
       <h1>Changelog</h1>
-      <small>Source: <a href="https://github.com/dipterix/shidashi/blob/v0.3.1/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
+      <small>Source: <a href="https://github.com/dipterix/shidashi/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="0.3.1" id="shidashi-031">shidashi 0.3.1<a class="anchor" aria-label="anchor" href="#shidashi-031"></a></h2>
+<h2 class="pkg-version" data-toc-text="0.3.2" id="shidashi-032">shidashi 0.3.2<a class="anchor" aria-label="anchor" href="#shidashi-032"></a></h2>
+<ul><li>The repository now also holds the <code>Python</code> package in <code>pkg-py/</code>. The <code>JavaScript</code> build files (<code>package.json</code>, <code>esbuild.config.mjs</code>) moved out of the <code>bslib-bare</code> template to <code>js/</code>, so new projects no longer get them; they could not build there, because the sources were never shipped</li>
+<li>Dashboard pages send their first inputs after the <code>Shiny</code> session has started, as <code>Shiny for Python</code> requires; <code>R</code> apps behave as before</li>
+<li>With <code><a href="../reference/register_session.html">enable_input_broadcast()</a></code>, a page that has no inputs of its own, such as the dashboard page, no longer sends <code>shidashi</code>’s internal inputs. It used to store the shared session data inside itself, so the data kept in the browser doubled within seconds until the browser refused to store more</li>
+<li>
+<code><a href="../reference/shiny_progress.html">shiny_progress()</a></code> with <code>outputId</code>: <code><a href="https://rdrr.io/r/base/connections.html" class="external-link">close()</a></code> and <code>reset()</code> now reach a progress bar inside a module, as <code>inc()</code> already did</li>
+<li>A module whose entry in <code>modules.yaml</code> has extra keys (passed on in its sidebar link) keeps its link’s <code>shiny-module</code> attribute, so <code>switch_module</code> finds the module and the sidebar highlights it</li>
+<li>A sidebar group without <code>order</code> in <code>modules.yaml</code> sorts like a module without one, instead of adding dividers labelled <code>NA</code>
+</li>
+<li>A theme change sets the colors of a graphics device only when one is open, instead of opening one: apps run without a screen device (with <code>Rscript</code>, for example) no longer leave an empty <code>Rplots.pdf</code> in the folder they run from</li>
+<li>When an app starts, it removes the app records and <code>logs/server-info.log</code> files left by apps that were killed or crashed, which could not remove them on stopping (not on Windows)</li>
+<li>With <code><a href="../reference/register_session.html">enable_input_broadcast()</a></code>, pages remove the shared input data kept in the browser once it is more than a day old, and keep at most the 1000 newest entries. Each dashboard visit can add an entry, and none was ever removed</li>
+</ul></div>
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="0.3.1" id="shidashi-031">shidashi 0.3.1<a class="anchor" aria-label="anchor" href="#shidashi-031"></a></h2><p class="text-muted">CRAN release: 2026-11-10</p>
 <ul><li>A <code>threeBrain</code> download saves the viewer as it is shown: the control panel values and camera (position, target, up, zoom) the viewer reports replace the ones the render expression sets, so modules no longer need <code>brain$render()</code> to save the latest view</li>
 </ul></div>
     <div class="section level2">

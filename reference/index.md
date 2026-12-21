@@ -66,6 +66,17 @@
 - [`colormapSelectInput()`](https://dipterix.org/shidashi/reference/colormapSelectInput.md)
   : A shiny color picker
 
+- [`comment_store()`](https://dipterix.org/shidashi/reference/comment_store.md)
+  : Create or Open a Disk-Backed Comment Store
+
+- [`enable_comments()`](https://dipterix.org/shidashi/reference/comments.md)
+  [`disable_comments()`](https://dipterix.org/shidashi/reference/comments.md)
+  [`get_comments()`](https://dipterix.org/shidashi/reference/comments.md)
+  [`read_comment()`](https://dipterix.org/shidashi/reference/comments.md)
+  [`get_comment_tags()`](https://dipterix.org/shidashi/reference/comments.md)
+  [`add_comment_tags()`](https://dipterix.org/shidashi/reference/comments.md)
+  : Enable or Manage Shiny-Injected UI Comments
+
 - [`drawer_open()`](https://dipterix.org/shidashi/reference/drawer.md)
   [`drawer_close()`](https://dipterix.org/shidashi/reference/drawer.md)
   [`drawer_toggle()`](https://dipterix.org/shidashi/reference/drawer.md)
@@ -235,6 +246,9 @@
 
 - [`updateStreamViz()`](https://dipterix.org/shidashi/reference/updateStreamViz.md)
   : Trigger an in-place update of a streaming widget
+
+- [`use_comments()`](https://dipterix.org/shidashi/reference/use_comments.md)
+  : Standalone HTML Dependency for Shiny UI Commenting
 
 - [`use_template()`](https://dipterix.org/shidashi/reference/use_template.md)
   : Download 'shidashi' templates from 'Github'

@@ -1,8 +1,8 @@
 <urlset xmlns = 'http://www.sitemaps.org/schemas/sitemap/0.9'>
 <url><loc>https://dipterix.org/shidashi/404.html</loc></url>
+<url><loc>https://dipterix.org/shidashi/BUGS.html</loc></url>
 <url><loc>https://dipterix.org/shidashi/LICENSE-text.html</loc></url>
 <url><loc>https://dipterix.org/shidashi/LICENSE.html</loc></url>
-<url><loc>https://dipterix.org/shidashi/TODO.html</loc></url>
 <url><loc>https://dipterix.org/shidashi/authors.html</loc></url>
 <url><loc>https://dipterix.org/shidashi/copilot-instructions.html</loc></url>
 <url><loc>https://dipterix.org/shidashi/index.html</loc></url>
@@ -24,6 +24,8 @@
 <url><loc>https://dipterix.org/shidashi/reference/chatbot_ui.html</loc></url>
 <url><loc>https://dipterix.org/shidashi/reference/clipboardOutput.html</loc></url>
 <url><loc>https://dipterix.org/shidashi/reference/colormapSelectInput.html</loc></url>
+<url><loc>https://dipterix.org/shidashi/reference/comment_store.html</loc></url>
+<url><loc>https://dipterix.org/shidashi/reference/comments.html</loc></url>
 <url><loc>https://dipterix.org/shidashi/reference/drawer.html</loc></url>
 <url><loc>https://dipterix.org/shidashi/reference/fire_event.html</loc></url>
 <url><loc>https://dipterix.org/shidashi/reference/flex_container.html</loc></url>
@@ -69,6 +71,7 @@
 <url><loc>https://dipterix.org/shidashi/reference/stream_viz.html</loc></url>
 <url><loc>https://dipterix.org/shidashi/reference/template_settings.html</loc></url>
 <url><loc>https://dipterix.org/shidashi/reference/updateStreamViz.html</loc></url>
+<url><loc>https://dipterix.org/shidashi/reference/use_comments.html</loc></url>
 <url><loc>https://dipterix.org/shidashi/reference/use_template.html</loc></url>
 </urlset>
 

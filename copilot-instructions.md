@@ -8,37 +8,66 @@ template under active development is `bslib-bare` at:
 
     inst/builtin-templates/bslib-bare/
 
+The repository holds the R package at the repository root and the Python
+package (a port to Shiny for Python, in progress) in `pkg-py/`. The
+browser code both packages ship is built from `js/`, and the Claude
+plugin (the MCP stdio proxy) is in `mcp-proxy/`. From the repository
+root, `npm run build` builds the browser code and both packages, and
+`npm test` runs every check (see the root `README.md`).
+
 ## Building the bslib-bare Template
 
 The template uses **esbuild** with esbuild-sass-plugin to bundle JS and
-compile SCSS.
+compile SCSS. The sources are in `js/`.
 
 ### Build command
 
 ``` bash
-cd inst/builtin-templates/bslib-bare && npm run build
+cd js && npm run build
 ```
 
-This single command compiles both: - `src/index.js` →
-`www/shidashi/js/index.js` (IIFE bundle) - `src/shidashi.scss` →
-`www/shidashi/css/shidashi.css`
+This single command compiles both: - `js/src/index.js` -\>
+`js/dist/shidashi/js/index.js` (IIFE bundle) - `js/src/shidashi.scss`
+-\> `js/dist/shidashi/css/shidashi.css`
 
-Source maps are generated alongside each output.
+Source maps are generated alongside each output. The build then runs
+`js/sync.mjs`, which copies `js/dist/shidashi/js/` and
+`js/dist/shidashi/css/`, and the images in `js/static/`, into the
+template’s `www/` in the R package
+(`inst/builtin-templates/bslib-bare/www/`), and
+`mcp-proxy/shidashi-proxy.mjs` into `inst/mcp-proxy/` and
+`pkg-py/src/shidashi/mcp-proxy/`. The copies are committed; never edit
+them by hand. The Python package’s build (`pkg-py/hatch_build.py`)
+copies the page files and `www/` of R’s bslib-bare template into the
+Python package; those copies are gitignored, so edit R’s files only.
+`node js/sync.mjs --check` lists the copies that differ from their
+sources. A sync does not overwrite copies that differ from each other,
+because that means a copy was changed (by hand, or by a merge): move the
+change into the source, or overwrite the copies with
+`node js/sync.mjs --force`. Any other build output (such as a font an
+SCSS [`url()`](https://rdrr.io/r/base/connections.html) pulls in) makes
+the sync fail until it is added to `COPIES` in `js/sync.mjs`.
 
 ### Watch mode (for development)
 
 ``` bash
-cd inst/builtin-templates/bslib-bare && npm run watch
+cd js && npm run watch
 ```
 
 ### Install dependencies (first time only)
 
 ``` bash
-cd inst/builtin-templates/bslib-bare && npm install
+cd js && npm install
 ```
 
-**Always run `npm run build` after any changes to files under `src/`.**
-Do NOT use manual `node -e` or `npx esbuild` one-liners.
+**Always run `cd js && npm run build` (or `npm run build:js` from the
+repository root) after any changes to files under `js/src/`.** Do NOT
+use manual `node -e` or `npx esbuild` one-liners. After editing
+`mcp-proxy/shidashi-proxy.mjs` or `js/static/`, run `node js/sync.mjs`.
+
+The `StreamViz` widget is built separately:
+`cd js/stream-viz && npm run build` writes
+`inst/htmlwidgets/lib/stream-viz/stream_main.js`.
 
 ## Key Architecture
 
@@ -91,7 +120,7 @@ Several packages depend on shidashi (notably `ravedash` and
 
 ``` r
 
-devtools::load_all()
+devtools::load_all(".")
 tmp <- file.path(tempdir(), "test-bslib")
 unlink(tmp, recursive = TRUE)
 create_barebone_bslib(tmp)
