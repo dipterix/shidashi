@@ -1,3 +1,15 @@
+# shidashi 0.3.2
+
+* The repository now also holds the `Python` package in `pkg-py/`. The `JavaScript` build files (`package.json`, `esbuild.config.mjs`) moved out of the `bslib-bare` template to `js/`, so new projects no longer get them; they could not build there, because the sources were never shipped
+* Dashboard pages send their first inputs after the `Shiny` session has started, as `Shiny for Python` requires; `R` apps behave as before
+* With `enable_input_broadcast()`, a page that has no inputs of its own, such as the dashboard page, no longer sends `shidashi`'s internal inputs. It used to store the shared session data inside itself, so the data kept in the browser doubled within seconds until the browser refused to store more
+* `shiny_progress()` with `outputId`: `close()` and `reset()` now reach a progress bar inside a module, as `inc()` already did
+* A module whose entry in `modules.yaml` has extra keys (passed on in its sidebar link) keeps its link's `shiny-module` attribute, so `switch_module` finds the module and the sidebar highlights it
+* A sidebar group without `order` in `modules.yaml` sorts like a module without one, instead of adding dividers labelled `NA`
+* A theme change sets the colors of a graphics device only when one is open, instead of opening one: apps run without a screen device (with `Rscript`, for example) no longer leave an empty `Rplots.pdf` in the folder they run from
+* When an app starts, it removes the app records and `logs/server-info.log` files left by apps that were killed or crashed, which could not remove them on stopping (not on Windows)
+* With `enable_input_broadcast()`, pages remove the shared input data kept in the browser once it is more than a day old, and keep at most the 1000 newest entries. Each dashboard visit can add an entry, and none was ever removed
+
 # shidashi 0.3.1
 
 * A `threeBrain` download saves the viewer as it is shown: the control panel values and camera (position, target, up, zoom) the viewer reports replace the ones the render expression sets, so modules no longer need `brain$render()` to save the latest view

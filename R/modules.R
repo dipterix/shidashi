@@ -390,6 +390,10 @@ load_module_resource <- function(root_path = template_root(), module_id = NULL, 
               })
             }
 
+            # Automatically enable UI comments when render(..., enable_comments = TRUE)
+            if (isTRUE(shidashi$template_settings$get("enable_comments", FALSE))) {
+              shidashi$enable_comments(session = session)
+            }
 
           })
 
@@ -397,6 +401,14 @@ load_module_resource <- function(root_path = template_root(), module_id = NULL, 
         })
 
         module_info$server <- server_function
+      } else {
+        module_info$server <- function(input, output, session, ...) {
+          shidashi <- asNamespace("shidashi")
+          shidashi$register_session(session = session)
+          if (isTRUE(shidashi$template_settings$get("enable_comments", FALSE))) {
+            shidashi$enable_comments(session = session)
+          }
+        }
       }
 
       # make sure `ns` and `.module_id` are consistent

@@ -96,6 +96,11 @@ init_app <- function(env = parent.frame()) {
     global_env$module_confirmation_policy <- new_fastmap()
   }
 
+  # Disk-backed UI comment stores (normalized comments dir -> comment_store)
+  if (!is_shidashi_fastmap(global_env$comment_stores)) {
+    global_env$comment_stores <- new_fastmap()
+  }
+
   set_shidashi_globals(global_env)
 
   # Generate a shared_id once so that both UI rendering (load_module)
@@ -451,6 +456,10 @@ register_session <- function(session) {
               # Unfortunate we cannot set it back since the state has to remain changed
               theme <- list(fg = theme$foreground %||% "#000000",
                             bg = theme$background %||% "#FFFFFF")
+              # par() opens a graphics device when none is open (an empty
+              # `Rplots.pdf` when R runs without a screen device): only
+              # change a device that is already open
+              if (do.call("dev.cur", list()) == 1) { return() }
               do.call("par", list(
                 fg = theme$fg,
                 bg = theme$bg,
@@ -512,10 +521,12 @@ register_session <- function(session) {
         inputs <- shiny::reactiveValuesToList(session$input)
         nms <- names(inputs)
 
+        # Never broadcast the internal `@...@` inputs: `@shidashi@` holds the
+        # stored session itself, which would then nest and grow without end
         sel <- !startsWith(nms, "@")
         nms <- nms[sel]
+        inputs <- inputs[sel]
         if (length(nms) > 0) {
-          inputs <- inputs[sel]
           names(inputs) <- session$ns(nms)
         }
         sig <- session$cache$get("shidashi_input_signature", NULL)

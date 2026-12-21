@@ -1,0 +1,70 @@
+# The Python package; its sources are in pkg-py/ (the R package lives at the repository root)
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "shidashi"
+dynamic = ["version"]
+description = "Shiny for Python dashboards made of modules, with an MCP endpoint for AI agents"
+readme = "pkg-py/README.md"
+license = "MIT"
+license-files = ["LICENSE.md"]
+requires-python = ">=3.11"
+authors = [{ name = "Zhengjia Wang", email = "dipterix.wang@gmail.com" }]
+dependencies = [
+  "shiny>=1.8.0",
+  "htmltools",
+  "pyyaml",
+  "starlette",
+  "uvicorn",
+]
+
+[project.scripts]
+shidashi = "shidashi._cli:main"
+
+[project.optional-dependencies]
+# The example pages' plots and tables (Cards, Widgets, Demo)
+demo = ["matplotlib", "pandas"]
+dev = ["pytest", "ruff", "pyright", "build", "matplotlib", "pandas"]
+
+[project.urls]
+Homepage = "https://github.com/dipterix/shidashi"
+Issues = "https://github.com/dipterix/shidashi/issues"
+
+[tool.hatch.version]
+path = "pkg-py/src/shidashi/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["pkg-py/src/shidashi"]
+# Source maps stay in the repository, as in the R package
+exclude = ["*.map"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["pkg-py", "LICENSE.md", "pyproject.toml"]
+exclude = ["*.map"]
+
+# The files of R's bslib-bare template (inst/builtin-templates/bslib-bare)
+# that the Python package runs as they are. The repository keeps R's copy
+# only: pkg-py/hatch_build.py copies them into the package at every build,
+# and .gitignore lists the copies.
+[tool.hatch.build.hooks.custom]
+path = "pkg-py/hatch_build.py"
+shared = [
+  "index.html",
+  "views",
+  "modules/page500/module-ui.html",
+  "www/favicon.ico",
+  "www/shidashi",
+]
+
+[tool.ruff]
+src = ["pkg-py/src", "pkg-py/tests"]
+target-version = "py311"
+
+[tool.pyright]
+include = ["pkg-py/src", "pkg-py/tests"]
+pythonVersion = "3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["pkg-py/tests"]

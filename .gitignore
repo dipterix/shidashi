@@ -13,6 +13,29 @@ junk
 .venv
 .vscode
 inst/builtin-templates/*/www/stream/**
+pkg-py/src/shidashi/builtin-templates/*/www/stream/**
+comments/
 TODO.md
 **/Rplots.pdf
 revdep
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+/dist/
+/build/
+
+# Browser build output; js/sync.mjs copies it into inst/
+/js/dist/
+
+# R's bslib-bare files that the Python build copies into pkg-py
+# (pkg-py/hatch_build.py; the list is in pyproject.toml)
+/pkg-py/src/shidashi/builtin-templates/bslib-bare/index.html
+/pkg-py/src/shidashi/builtin-templates/bslib-bare/views/*
+!/pkg-py/src/shidashi/builtin-templates/bslib-bare/views/module-ui.html
+/pkg-py/src/shidashi/builtin-templates/bslib-bare/modules/page500/module-ui.html
+/pkg-py/src/shidashi/builtin-templates/bslib-bare/www/favicon.ico
+/pkg-py/src/shidashi/builtin-templates/bslib-bare/www/shidashi/

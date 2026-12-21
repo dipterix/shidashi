@@ -1,10 +1,13 @@
 # Workflow derived from https://github.com/r-lib/actions/tree/v2/examples
 # Need help debugging build failures? Start at https://github.com/r-lib/actions#where-to-find-help
+# The R package (and its pkgdown site) lives at the repository root
 on:
   push:
     branches: [main, master]
+    paths: ['R/**', 'man/**', 'inst/**', 'DESCRIPTION', 'NAMESPACE', 'README.md', 'NEWS.md', '_pkgdown.yml', '.github/workflows/pkgdown.yaml']
   pull_request:
     branches: [main, master]
+    paths: ['R/**', 'man/**', 'inst/**', 'DESCRIPTION', 'NAMESPACE', 'README.md', 'NEWS.md', '_pkgdown.yml', '.github/workflows/pkgdown.yaml']
   release:
     types: [published]
   workflow_dispatch:

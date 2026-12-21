@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Get Started</title>
+
+  <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<!-- shiny header -->
+
+<!-- Bootstrap 5 via bslib -->
+
+  <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
+  <script type="application/shiny-singletons"></script>
+  <script type="application/html-dependencies">jquery[3.6.0];bootstrap[5.3.8];bs3compat[0.12.0];font-awesome[6.5.2]</script>
+<script src="jquery-3.6.0/jquery-3.6.0.min.js"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+<link href="bootstrap-5.3.8/bootstrap.min.css" rel="stylesheet" />
+<script src="bootstrap-5.3.8/bootstrap.bundle.min.js"></script>
+<script src="bs3compat-0.12.0/transition.js"></script>
+<script src="bs3compat-0.12.0/tabs.js"></script>
+<script src="bs3compat-0.12.0/bs3compat.js"></script>
+<link href="font-awesome-6.5.2/css/all.min.css" rel="stylesheet" />
+<link href="font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet" />
+
+<!-- Shidashi -->
+<link rel="stylesheet" href="shidashi/css/shidashi.css">
+<script src="shidashi/js/index.js"></script>
+
+<!-- Font Awesome 5 (free) from CDN -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.4/css/all.min.css"
+      integrity="sha512-1ycn6IcaQQ40/MKBW2W4Rhis/DbILU74C1vSrLJxCq57o941Ym01SwNsOMqvEBFlcgUa6xLiPY/NS5R+E6ztJQ=="
+      crossorigin="anonymous" referrerpolicy="no-referrer" />
+
+
+</head>
+<body class="dark-mode">
+
+<nav class="shidashi-header navbar navbar-expand">
+  <ul class="navbar-nav">
+    <li class="nav-item">
+      <a class="nav-link fw-semibold">Get Started</a>
+    </li>
+  </ul>
+</nav>
+
+<div class="container-fluid py-3">
+
+  <div class="row">
+    <div class="col-sm-7">
+  <h2 class="shidashi-anchor">Pre-requisite for this tutorial</h2>
+  <p>
+    <span class="inline-all">
+      I believe you have had `shidashi` installed. 
+      However, this tutorial requires some extra packages. 
+      Please run the following R command:
+    </span>
+  </p>
+  <pre class='pre-compact no-padding bg-gray-90 overflow-auto  clipboard-btn shidashi-clipboard-output' data-clipboard-text='install.packages(c("ggExtra", "rmarkdown"))' role='button' title='Click to copy!'><code class='r'>install.packages(c("ggExtra", "rmarkdown"))</code></pre>
+  <small>* You can click the code to copy the code.</small>
+</div>
+  </div>
+  <hr />
+
+  <div class="row">
+    <div class="col-sm-12">
+  <h2 class="shidashi-anchor">Start with a default template</h2>
+  <div>
+    <ul>
+      <li>
+        <span class="inline-all">
+          Start your 
+          <code>RStudio</code>
+          , click on the 
+          <code>File</code>
+           menu, choose 
+          <code>New Project...</code>
+        </span>
+      </li>
+      <li>
+        <span class="inline-all">
+          In the project wizard, 
+          choose 
+          <code>New Directory</code>
+        </span>
+      </li>
+      <li>
+        <span class="inline-all">
+          Find and select 
+          <code>Shidashi Shiny Template</code>
+        </span>
+      </li>
+      <li>
+        <span class="inline-all">
+          Enter your project name, 
+          as well as the project directory. 
+          Please accept the default user &amp; theme
+        </span>
+      </li>
+      <li>
+        <span class="inline-all">
+          Click on 
+          <code>Create Project</code>
+          , 
+          <code>RStudio</code>
+           will create a 
+          <code>shidashi</code>
+           project containing this demo.
+        </span>
+      </li>
+    </ul>
+  </div>
+</div>
+  </div>
+  <hr />
+
+  <div class="row">
+    <div class="col-sm-12">
+  <h2 class="shidashi-anchor">Render your first project</h2>
+  <p>
+    <span class="inline-all">
+      Once you start a new shidashi project, a 
+      <code>start.R</code>
+       file will be created with three lines:
+    </span>
+  </p>
+  <div class="row">
+    <div class="col-sm-6">
+      <pre class="no-padding bg-gray-90 pre-compact">
+        <code class="r">library(shidashi)
+
+# Set root path to your project folder
+shidashi::template_settings$set(root_path = "&lt;your project folder&gt;")
+
+# Render project
+shidashi::render(host = "127.0.0.1", port = 8310L)</code>
+      </pre>
+    </div>
+  </div>
+  <p>
+    <span class="inline-all">
+      The first line loads the shidashi package into your R session. 
+      The second line sets the 
+      <code>root_path</code>
+      , which should be your project path, 
+      so that shidashi knows where to look at when rendering websites. 
+      The last line starts a local R-shiny application from port 
+      <code>8310</code>
+      .
+    </span>
+  </p>
+</div>
+  </div>
+
+</div>
+
+<div class="shidashi-drawer">
+  <div class="shidashi-drawer-close-tab">
+    <i class="fas fa-xmark"></i>
+  </div>
+  <div class="shidashi-drawer-content">
+    <div id="getstarted-shidashi_drawer" class="shiny-html-output"></div>
+  </div>
+</div>
+<div class="shidashi-drawer-overlay"></div>
+<div class="shidashi-back-to-top">
+  <a type="button" class="btn btn-default btn-drawer-toggle" href="#" data-shidashi-action="drawer-toggle" title="Open panel">
+    <i class="fas fa-ellipsis" role="presentation" aria-label="ellipsis icon"></i>
+  </a>
+  <div class="btn-group dropup" role="group">
+    <a type="button" class="btn btn-default btn-go-top border-right-1" href="#">
+      <i class="fas fa-rocket" role="presentation" aria-label="rocket icon"></i>
+    </a>
+    <button type="button" class="btn btn-default dropdown-toggle dropdown-toggle-split border-left-1" data-toggle="dropdown" data-bs-toggle="dropdown" aria-haspopup="false" aria-expanded="false">
+      <span class="sr-only visually-hidden">Dropdown-Open</span>
+    </button>
+    <div class="dropdown-menu dropdown-menu-end">
+      <h6 class="dropdown-header">Jump to</h6>
+    </div>
+  </div>
+</div>
+
+
+
+</body>
+</html>
+

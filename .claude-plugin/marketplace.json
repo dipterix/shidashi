@@ -7,7 +7,7 @@
   "plugins": [
     {
       "name": "shidashi",
-      "source": "./inst/mcp-proxy",
+      "source": "./mcp-proxy",
       "description": "Drive shidashi dashboards (Shiny apps built with the shidashi R package) from Claude"
     }
   ]

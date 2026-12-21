@@ -1,0 +1,2433 @@
+@use "sass:meta";
+@use "sass:map";
+@use "sass:list";
+@use "sass:string";
+@use "sass:color";
+@use "comments";
+
+// ==========================================================================
+// Variables — using BS5 palette names where possible
+// ==========================================================================
+
+$primary: #3f6791;
+$secondary: #6c757d;
+$success: #00bc8c;
+$info: #3498db;
+$warning: #f39c12;
+$danger: #e74c3c;
+$light: #f8f9fa;
+$dark: #343a40;
+$light-dark: #454d55;
+
+$white: #fff;
+$gray: #6c757d;
+$gray-dark: #343a40;
+
+$code-background: #e5e5e5;
+$code-color-operator: rgb(104, 118, 135);
+$code-color-parenthesis: rgb(104, 118, 135);
+$code-color-literal: #990073;
+$code-color-number: #099;
+$code-color-comment: #098;
+$code-color-keyword: #900;
+$code-color-identifier: rgb(0, 0, 0);
+$code-color-string: #d14;
+$code-font-family: 'DejaVu Sans Mono', 'Droid Sans Mono', 'Lucida Console', Consolas, Monaco, monospace;
+$color-error: #dc3545;
+
+$navbar-height: 54px;
+$sidebar-width: 250px;
+$sidebar-collapsed-width: 0px;
+$sidebar-transition: 0.3s ease;
+
+// Borders
+$border-color: #dee2e6;
+
+// Dark-mode palette
+$dark-mode-bg: #454d55;
+$dark-mode-text: #e9ecef;
+
+// Notification panel
+$notification-close: #adb5bd;
+$progress-bg: #eee;
+
+// Misc
+$hr-color: #e8e8e8;
+
+$sizes-margin-padding: 0,1,2,3,4,5,6,7,8,9,10,11,12,15,20,25,30,50,60,80,100;
+
+// ==========================================================================
+// Sass helpers (carried over from original)
+// ==========================================================================
+
+@function add_force($force: false) {
+  $important: "";
+  @if $force { $important: "!important"; }
+  @return string.unquote($important);
+}
+
+@function as_pixel_size($sizes...) {
+  $args: meta.keywords($sizes);
+  $size: map.get($args, "size");
+  @if not $size or $size == 0 { @return 0; }
+  $unit: map.get($args, "unit");
+  @if not $unit { $unit: 1px; }
+  @return $size * $unit;
+}
+
+@mixin display($type, $force: false) { display: $type add_force($force); }
+@mixin visibility($type, $force: false) { visibility: $type add_force($force); }
+@mixin position($type, $force: false) { position: $type add_force($force); }
+@mixin set-size($type, $direction: all, $force: false, $sizes...) {
+  $style: as_pixel_size($sizes...) add_force($force);
+  @if $direction == all {
+    #{$type}: $style;
+  } @else {
+    @each $d in $direction {
+      @if $d == vertical { #{$type}-top: $style; #{$type}-bottom: $style; }
+      @else if $d == horizontal { #{$type}-left: $style; #{$type}-right: $style; }
+      @else { #{$type}-#{$d}: $style; }
+    }
+  }
+}
+@mixin margin($direction: all, $force: false, $sizes...) {
+  @include set-size($type: margin, $direction: $direction, $force: $force, $sizes...);
+}
+@mixin padding($direction: all, $force: false, $sizes...) {
+  @include set-size($type: padding, $direction: $direction, $force: $force, $sizes...);
+}
+@mixin min-height($size) { min-height: as_pixel_size($size: $size); }
+@mixin max-height($size) { max-height: as_pixel_size($size: $size); }
+@mixin height($size) { height: as_pixel_size($size: $size); }
+@mixin fill-width { width: 100%; }
+@mixin fill-height { height: 100%; }
+@mixin fill-max-width { max-width: 100%; }
+@mixin fill-max-height { max-height: 100%; }
+@mixin overflow($type, $direction: all, $force: false) {
+  @if $direction == all { overflow: $type add_force($force); }
+  @else { overflow-#{$direction}: $type add_force($force); }
+}
+
+// Thin scrollbar mixins (AdminLTE-style)
+@mixin scrollbar-width-thin() {
+  scrollbar-width: thin;
+  &::-webkit-scrollbar {
+    width: 0.5rem;
+    height: 0.5rem;
+  }
+}
+@mixin scrollbar-width-none() {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    width: 0;
+    height: 0;
+  }
+}
+@mixin scrollbar-color-dark() {
+  scrollbar-color: rgba($white, 0.3) transparent;
+  &::-webkit-scrollbar-thumb {
+    background-color: rgba($white, 0.3);
+    border-radius: 4px;
+  }
+  &::-webkit-scrollbar-track {
+    background-color: transparent;
+  }
+}
+@mixin scrollbar-color-light() {
+  scrollbar-color: rgba(0,0,0,0.2) transparent;
+  &::-webkit-scrollbar-thumb {
+    background-color: rgba(0,0,0,0.2);
+    border-radius: 4px;
+  }
+  &::-webkit-scrollbar-track {
+    background-color: transparent;
+  }
+}
+@mixin code-font-family { font-family: $code-font-family; }
+@mixin border-radius($size, $unit: 1px) {
+  border-radius: as_pixel_size($size: $size, $unit: $unit);
+}
+@mixin border-color($color, $direction: all) {
+  @if $direction == all { border-color: $color; }
+  @else { @each $d in $direction { border-#{$d}-color: $color; } }
+}
+
+// ==========================================================================
+// Layout: sidebar + content
+// ==========================================================================
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  overflow-x: hidden;
+  background-color: $white;
+  color: $dark;
+  --bs-gutter-x: 0.5rem;
+  --bs-gutter-y: 0.5rem;
+  font-family: 'Source Sans Pro', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
+}
+
+.shidashi-wrapper {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 100vh;
+}
+
+.shidashi-sidebar {
+  width: $sidebar-width;
+  min-height: 100vh;
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 1040;
+  background-color: $dark;
+  color: rgba($white, 0.8);
+  transition: width $sidebar-transition, transform $sidebar-transition;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+  @include scrollbar-color-dark();
+  @include scrollbar-width-thin();
+
+  .shidashi-brand-link {
+    display: flex;
+    align-items: center;
+    min-height: $navbar-height;
+    padding: 0.8125rem 1rem;
+    font-size: 1.15rem;
+    font-weight: 600;
+    white-space: nowrap;
+    text-decoration: none;
+    color: inherit;
+    border-bottom: 1px solid color.adjust($dark, $lightness: 10%);
+    flex-shrink: 0;
+
+    .sidebar-light & {
+      border-bottom-color: var(--bs-border-color, #{$border-color});
+    }
+  }
+
+  .shidashi-brand-image {
+    max-height: 33px;
+    margin: -0.25rem 0.5rem -0.25rem 0;
+  }
+
+  &.sidebar-light {
+    background-color: $white;
+    color: $dark;
+    @include scrollbar-color-light();
+  }
+
+  &--light .shidashi-brand-link {
+    color: $dark;
+  }
+}
+
+// Nav items
+.shidashi-sidebar-nav {
+  list-style: none;
+  padding: 0.5rem 0;
+  margin: 0;
+  flex: 1;
+}
+
+.shidashi-nav {
+  padding-left: 0;
+  max-height: calc(100vh - 102px);
+  overflow-y: auto;
+  @include scrollbar-color-dark();
+  @include scrollbar-width-thin();
+
+  .sidebar-light & {
+    @include scrollbar-color-light();
+  }
+}
+
+.shidashi-nav-item,
+.shidashi-nav-group {
+  list-style: none;
+}
+
+.shidashi-nav-link {
+  display: flex;
+  align-items: center;
+  padding: 0.6rem 1rem;
+  color: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.15s;
+  cursor: pointer;
+
+  &:hover {
+    background-color: rgba($white, 0.1);
+  }
+
+  .sidebar-light & {
+    color: $dark;
+    &:hover { background-color: rgba(0,0,0,0.05); }
+  }
+
+  .nav-icon {
+    margin-right: 0.5rem;
+    width: 1.6rem;
+    text-align: center;
+    font-size: 1rem;
+    flex-shrink: 0;
+  }
+
+  // Arrow icon in dropdown groups — anchored to right edge
+  .shidashi-nav-arrow {
+    margin-left: auto;
+    transition: transform 0.3s;
+    font-size: 0.85rem;
+  }
+
+  // Legacy .right class support
+  .right {
+    margin-left: auto;
+    transition: transform 0.3s;
+  }
+}
+
+// Active leaf item — primary background
+.shidashi-nav-item.active > .shidashi-nav-link {
+  background-color: $primary;
+  color: $white;
+
+  .sidebar-light & {
+    background-color: $primary;
+    color: $white;
+  }
+}
+
+// Parent group with active child — subtle highlight
+.shidashi-nav-group.menu-open > .shidashi-nav-link {
+  background-color: rgba($white, 0.08);
+
+  .sidebar-light & {
+    background-color: rgba(0,0,0,0.04);
+  }
+}
+
+// Treeview / dropdown groups
+.shidashi-nav-treeview {
+  list-style: none;
+  padding: 0;
+  max-height: 0;
+  overflow: hidden;
+  transition: max-height 0.3s ease;
+
+  .shidashi-nav-link {
+    padding-left: 2rem;
+    font-size: 0.9rem;
+  }
+}
+
+.shidashi-nav-group.menu-open > .shidashi-nav-treeview {
+  max-height: 500px; // fallback, JS sets actual scrollHeight
+}
+
+// Arrow rotation: points right by default (fa-angle-left renders as <),
+// rotates -90deg (pointing down) when group is open
+.shidashi-nav-group > .shidashi-nav-link .shidashi-nav-arrow {
+  transition: transform 0.3s;
+}
+.shidashi-nav-group.menu-open > .shidashi-nav-link .shidashi-nav-arrow {
+  transform: rotate(-90deg);
+}
+
+// Legacy .right arrow support
+.shidashi-nav-group > .shidashi-nav-link .right {
+  transition: transform 0.3s;
+}
+.shidashi-nav-group.menu-open > .shidashi-nav-link .right {
+  transform: rotate(-90deg);
+}
+
+// Nav-header / divider separator (rave-pipelines style)
+// Renders centered text with horizontal lines on both sides
+.nav-header.nav-divider {
+  display: flex;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+  align-items: center;
+  color: rgba($white, 0.5);
+  font-size: 0.9rem;
+  padding: 0.75rem 0.75rem 0.25rem;
+  list-style: none;
+  text-transform: uppercase;
+
+  &::before,
+  &::after {
+    content: "";
+    border-top: 1px solid rgba($white, 0.25);
+    flex: 1 1 1em;
+    display: block;
+    transform: translateY(0);
+  }
+
+  & > span {
+    flex: 0 1 auto;
+    padding: 0 12px;
+    text-align: center;
+  }
+
+  .sidebar-light & {
+    color: rgba(0,0,0,0.4);
+
+    &::before,
+    &::after {
+      border-top-color: rgba(0,0,0,0.15);
+    }
+  }
+}
+
+// Sidebar search — dark variant (follows sidebar theme, not body theme)
+.shidashi-sidebar-search {
+  .form-control {
+    background-color: color.adjust($dark, $lightness: 8%);
+    border-color: color.adjust($dark, $lightness: 15%);
+    color: rgba($white, 0.9);
+
+    &::placeholder {
+      color: rgba($white, 0.5);
+    }
+
+    &:focus {
+      background-color: color.adjust($dark, $lightness: 12%);
+      border-color: $primary;
+      color: $white;
+    }
+  }
+
+  .btn-outline-secondary {
+    border-color: color.adjust($dark, $lightness: 15%);
+    color: rgba($white, 0.6);
+
+    &:hover {
+      background-color: color.adjust($dark, $lightness: 12%);
+      color: $white;
+    }
+  }
+
+  .sidebar-light & {
+    .form-control {
+      background-color: $white;
+      border-color: $border-color;
+      color: $dark;
+
+      &::placeholder {
+        color: $gray;
+      }
+
+      &:focus {
+        border-color: $primary;
+        color: $dark;
+      }
+    }
+
+    .btn-outline-secondary {
+      border-color: $border-color;
+      color: $gray;
+    }
+  }
+}
+
+// Sidebar collapsed
+body.sidebar-collapsed .shidashi-sidebar {
+  width: $sidebar-collapsed-width;
+  transform: translateX(-$sidebar-width);
+}
+
+.shidashi-content {
+  margin-left: $sidebar-width;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - #{$navbar-height});
+  // transition: margin-left $sidebar-transition;
+  width: calc(100% - #{$sidebar-width});
+}
+
+body.sidebar-collapsed .shidashi-content {
+  margin-left: 0;
+  width: 100%;
+}
+
+// Overlay for mobile
+.sidebar-overlay {
+  display: none;
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(0,0,0,0.5);
+  z-index: 1039;
+}
+
+@media (max-width: 991.98px) {
+  .shidashi-sidebar {
+    transform: translateX(-$sidebar-width);
+  }
+
+  body.sidebar-open .shidashi-sidebar {
+    transform: translateX(0);
+  }
+
+  body.sidebar-open .sidebar-overlay {
+    display: block;
+  }
+
+  // Shift the header right so the hamburger icon is not hidden
+  // behind the open sidebar
+  body.sidebar-open.has-sidebar .shidashi-header {
+    margin-left: $sidebar-width;
+  }
+
+  .shidashi-content {
+    margin-left: 0;
+    width: 100%;
+  }
+}
+
+// ==========================================================================
+// Header
+// ==========================================================================
+
+.shidashi-header {
+  display: flex;
+  align-items: center;
+  height: $navbar-height;
+  padding: 0 1rem;
+  background-color: $white;
+  border-bottom: 1px solid var(--bs-border-color, #{$border-color});
+  position: sticky;
+  top: 0;
+  z-index: 1030;
+
+  .dark-mode & {
+    background-color: $dark;
+    border-bottom-color: $light-dark;
+  }
+}
+
+// Margin-left only when the sidebar is present (main index page)
+body.has-sidebar .shidashi-header {
+  margin-left: $sidebar-width;
+  transition: margin-left $sidebar-transition;
+}
+
+body.has-sidebar.sidebar-collapsed .shidashi-header {
+  margin-left: 0;
+}
+
+@media (max-width: 991.98px) {
+  body.has-sidebar .shidashi-header {
+    margin-left: 0;
+  }
+}
+
+// Hide module header when running inside an iframe
+body.in-iframe .shidashi-header {
+  display: none;
+}
+
+.shidashi-header-left,
+.shidashi-header-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+// Ensure all navbar nav-links are vertically centered within the header
+.shidashi-header .navbar-nav {
+  align-items: center;
+  height: 100%;
+}
+
+.shidashi-header .nav-link {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 0 0.5rem;
+}
+
+.shidashi-header-right {
+  margin-left: auto;
+}
+
+// ==========================================================================
+// Tab bar (iframe tabs)
+// ==========================================================================
+
+.shidashi-tab-bar {
+  display: none;
+  align-items: center;
+  background-color: $light;
+  border-bottom: 1px solid var(--bs-border-color, #{$border-color});
+  height: $navbar-height;
+  padding: 0 1rem;
+
+  .dark-mode & {
+    background-color: color.adjust($dark, $lightness: 5%);
+    border-bottom-color: $light-dark;
+  }
+}
+
+.shidashi-tab-control {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  padding: 0 0.5rem;
+  color: $gray;
+  text-decoration: none;
+
+  &:hover { color: $dark; .dark-mode & { color: $white; } }
+}
+
+.shidashi-tab-actions {
+  display: flex;
+  align-items: center;
+  padding: 0 0.25rem;
+
+  .btn {
+    padding: 0.15rem 0.4rem;
+    font-size: 0.8rem;
+  }
+}
+
+.shidashi-tab-list {
+  display: flex;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  flex: 1;
+  scrollbar-width: thin;
+
+  &::-webkit-scrollbar {
+    height: 3px;
+  }
+  &::-webkit-scrollbar-thumb {
+    background: $gray;
+    border-radius: 3px;
+  }
+}
+
+.shidashi-tab-item {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  border-right: 1px solid var(--bs-border-color, #{$border-color});
+
+  .dark-mode & {
+    border-right-color: $light-dark;
+  }
+
+  &.active .shidashi-tab-link {
+    background-color: $white;
+    border-bottom: 2px solid $primary;
+    color: $primary;
+
+    .dark-mode & {
+      background-color: $dark;
+      color: $info;
+      border-bottom-color: $info;
+    }
+  }
+}
+
+.shidashi-tab-link {
+  display: flex;
+  align-items: center;
+  padding: 0.35rem 0.75rem;
+  text-decoration: none;
+  color: $gray;
+  font-size: 0.85rem;
+  height: 100%;
+  gap: 0.4rem;
+  transition: background-color 0.15s;
+
+  &:hover {
+    background-color: rgba(0,0,0,0.04);
+    .dark-mode & { background-color: rgba($white, 0.05); }
+  }
+}
+
+.shidashi-tab-close {
+  cursor: pointer;
+  opacity: 0.5;
+  font-size: 0.7rem;
+
+  &:hover { opacity: 1; }
+}
+
+// ==========================================================================
+// Iframe container
+// ==========================================================================
+
+.shidashi-iframe-container {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+}
+
+.shidashi-iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border: none;
+}
+
+.shidashi-tab-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  font-size: 1.2rem;
+  color: $gray;
+  padding: 2rem;
+}
+
+// Fullscreen mode
+body.iframe-mode-fullscreen .shidashi-sidebar,
+body.iframe-mode-fullscreen .shidashi-header {
+  display: none;
+}
+
+body.iframe-mode-fullscreen .shidashi-content {
+  margin-left: 0;
+  width: 100%;
+}
+
+body.iframe-mode-fullscreen .shidashi-tab-bar {
+  display: flex;
+}
+
+body.iframe-mode-fullscreen .card.shidashi-maximized {
+  top: 0;
+  height: 100vh;
+}
+
+// Inside an iframe the header is hidden, so maximized cards fill the full viewport
+body.in-iframe .card.shidashi-maximized {
+  top: 0;
+  height: 100vh;
+}
+
+// ==========================================================================
+// Theme switch (sun/moon icon)
+// ==========================================================================
+
+// ==========================================================================
+// Display / Visibility helpers
+// ==========================================================================
+
+.hidden {
+  @include display(none, true);
+  @include visibility(hidden, true);
+}
+
+// Soft-hidden: element stays in DOM with defined width so Shiny can still
+// measure outputs. Body/footer are visually collapsed to zero height but
+// remain accessible. height !important beats any .height-X class;
+// min-height !important beats any .min-height-X class.
+.soft-hidden {
+  height: 0 !important;
+  min-height: 0 !important;
+  max-height: 0 !important;
+  overflow: hidden !important;
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+.display-block-force,
+.display-block {
+  @include display(block, true);
+}
+
+.inline-all {
+  @include display(inline, true);
+
+  & * { @include display(inline, true); }
+  & pre, & code { padding: 0.125rem; margin: 0; }
+}
+
+.flex-container {
+  display: flex;
+  @include fill-width;
+  & > * { flex: 1; }
+}
+
+@each $type in hidden, auto, visible, scroll {
+  .overflow-#{$type} { @include overflow($type); }
+  @each $d in x, y {
+    .overflow-#{$d}-#{$type} { @include overflow($type, $d); }
+  }
+}
+
+.overflow-visible-on-hover {
+  @include overflow(hidden);
+
+  &:hover {
+    @include overflow(visible);
+    @include position(absolute);
+    min-height: 100%;
+    min-width: 100%;
+    z-index: 10000;
+  }
+}
+
+// ==========================================================================
+// Dimensions
+// ==========================================================================
+
+@for $factor from 1 through 12 {
+  .row .col-sm-#{$factor} > .shiny-bound-input { @include fill-width(); }
+}
+
+.fill { @include fill-width(); @include fill-height(); }
+.fill-width { @include fill-width(); }
+.fill-height { @include fill-height(); }
+.fill-min { min-width: 100%; min-height: 100%; }
+.fill-min-height { min-height: 100%; }
+.fill-min-width { min-width: 100%; }
+
+@for $factor from 0 through 20 {
+  $size: $factor * 50;
+  .min-height-#{$size} { @include min-height($size: $size); }
+  .max-height-#{$size} { @include max-height($size: $size); }
+  .height-#{$size} { @include height($size: $size); }
+}
+
+// ==========================================================================
+// Margin & Padding helpers
+// ==========================================================================
+
+@each $size in $sizes-margin-padding {
+  @each $type in padding, margin {
+    .#{$type}-#{$size} { #{$type}: as_pixel_size($size: $size); }
+    .#{$type}-top-#{$size} { #{$type}-top: as_pixel_size($size: $size); }
+    .#{$type}-bottom-#{$size} { #{$type}-bottom: as_pixel_size($size: $size); }
+    .#{$type}-vertical-#{$size} { #{$type}-top: as_pixel_size($size: $size); #{$type}-bottom: as_pixel_size($size: $size); }
+    .#{$type}-left-#{$size} { #{$type}-left: as_pixel_size($size: $size); }
+    .#{$type}-right-#{$size} { #{$type}-right: as_pixel_size($size: $size); }
+    .#{$type}-horizontal-#{$size} { #{$type}-right: as_pixel_size($size: $size); #{$type}-left: as_pixel_size($size: $size); }
+  }
+}
+
+.no-padding { padding: 0 !important; }
+.no-margin { margin: 0 !important; }
+
+pre.pre-compact {
+  display: flex;
+  code { padding: 0; }
+}
+
+.space-vertical-5 {
+  width: 100%;
+  &::before { content: " "; display: block; height: 5px; }
+}
+
+.resize-vertical {
+  position: relative;
+  @include overflow(hidden);
+  &:hover { @include overflow(auto); }
+}
+
+// JS-injected drag handle for .resize-vertical containers
+.shidashi-resize-handle {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 12px;
+  cursor: ns-resize;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+
+  &::before {
+    content: "";
+    width: 48px;
+    height: 4px;
+    background-color: rgba(0, 0, 0, 0.25);
+    border-radius: 2px;
+    transition: background-color 0.15s ease;
+  }
+
+  &:hover::before,
+  &.active::before {
+    background-color: rgba(0, 0, 0, 0.5);
+  }
+
+  .dark-mode &::before {
+    background-color: rgba(255, 255, 255, 0.25);
+  }
+  .dark-mode &:hover::before,
+  .dark-mode &.active::before {
+    background-color: rgba(255, 255, 255, 0.5);
+  }
+}
+
+.resize-vertical:hover > .shidashi-resize-handle,
+.shidashi-resize-handle.active {
+  opacity: 1;
+}
+
+// Horizontal resize divider — place between two flex siblings
+.resize-horizontal {
+  width: 6px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+}
+
+// JS-injected drag handle for .resize-horizontal dividers
+.shidashi-resize-handle-h {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 12px;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: opacity 0.2s ease;
+
+  &::before {
+    content: "";
+    width: 4px;
+    height: 48px;
+    background-color: rgba(0, 0, 0, 0.25);
+    border-radius: 2px;
+    transition: background-color 0.15s ease;
+  }
+
+  &:hover::before,
+  &.active::before {
+    background-color: rgba(0, 0, 0, 0.5);
+  }
+
+  .dark-mode &::before {
+    background-color: rgba(255, 255, 255, 0.25);
+  }
+  .dark-mode &:hover::before,
+  .dark-mode &.active::before {
+    background-color: rgba(255, 255, 255, 0.5);
+  }
+}
+
+.resize-horizontal:hover > .shidashi-resize-handle-h,
+.shidashi-resize-handle-h.active {
+  opacity: 1;
+}
+
+// Card-body specific resize-vertical: keep overflow-y hidden
+.card-body.resize-vertical {
+  overflow-y: hidden;
+  overflow-x: hidden;
+}
+
+.shidashi-maximized .card-body.resize-vertical {
+  overflow-y: auto !important;
+}
+
+// ==========================================================================
+// Colors
+// ==========================================================================
+
+@for $factor from 0 through 9 {
+  $g: color.adjust(#000000, $lightness: $factor * 10%);
+  .bg-gray-#{$factor}0 { background-color: $g; }
+  @each $d in bottom, top, left, right {
+    .border-#{$d}-gray#{$factor}0 { border-#{$d}: 1px solid $g; }
+  }
+  .opacity-0#{$factor} { opacity: $factor * 0.1; }
+}
+.opacity-10 { opacity: 1; }
+
+// ==========================================================================
+// Code / Syntax
+// ==========================================================================
+
+pre {
+  font-family: $code-font-family;
+  @include overflow(auto, x);
+  @include fill-max-width;
+  background-color: $code-background;
+
+  & .operator { color: $code-color-operator; }
+  & .paren { color: $code-color-parenthesis; }
+  & .literal { color: $code-color-literal; }
+  & .number { color: $code-color-number; }
+  & .comment { color: $code-color-comment; font-style: italic; }
+  & .keyword { color: $code-color-keyword; font-weight: bold; }
+  & .identifier { color: $code-color-identifier; }
+  & .string { color: $code-color-string; }
+
+  &.overflow-visible-on-hover:hover {
+    max-width: unset;
+    box-shadow: 0 0 50px rgba(0,0,0,0.125), 0 1px 50px rgba(0,0,0,0.2);
+  }
+}
+
+tt, code { font-family: $code-font-family; }
+
+pre code {
+  @include display(block);
+  @include padding($size: 0.5, $unit: 1em);
+  &[class] { font-size: 92% !important; }
+}
+
+// Inline code (not inside <pre>)
+code {
+  display: inline;
+  padding: 0.2em 0.4em;
+  font-size: 87.5%;
+  background-color: $code-background;
+  border-radius: 0.25rem;
+}
+
+pre > code {
+  display: block;
+  padding: 0.5em;
+  font-size: inherit;
+  background-color: transparent;
+  border-radius: 0;
+}
+
+// Action buttons — add vertical gap for wrapping rows
+.btn.action-button,
+.btn.shiny-download-link {
+  margin-bottom: 0.35rem;
+}
+
+// ==========================================================================
+// Shidashi Card
+// ==========================================================================
+
+// Card theme color map (AdminLTE3 compat)
+$_card-themes: (
+  "primary":   ($primary,   $white),
+  "secondary": ($secondary, $white),
+  "success":   ($success,   $white),
+  "info":      ($info,      $white),
+  "warning":   ($warning,   $white),
+  "danger":    ($danger,    $white),
+  "dark":      ($dark,      $white),
+  "light":     ($light,     $dark),
+);
+
+@each $name, $pair in $_card-themes {
+  $bg:   list.nth($pair, 1);
+  $fg:   list.nth($pair, 2);
+
+  // Colored card header
+  .card-#{$name} > .card-header {
+    background-color: $bg;
+    color: $fg;
+    border-color: $bg;
+  }
+
+  // Outline variant: colored 3px top border, transparent header
+  .card-outline.card-#{$name} {
+    border-top: 3px solid $bg;
+    > .card-header {
+      background-color: transparent;
+      border-color: transparent;
+      color: inherit;
+    }
+  }
+
+  // BS4 → BS5 badge color compat: .badge.badge-{name}
+  .badge.badge-#{$name} {
+    background-color: $bg !important;
+    color: $fg !important;
+  }
+}
+
+.card {
+  margin-bottom: 1rem;
+  transition: all 0.15s;
+
+  &.shidashi-collapsed > .card-body {
+    display: none;
+  }
+
+  &.shidashi-maximized {
+    position: fixed !important;
+    top: $navbar-height;
+    left: 0;
+    width: 100vw;
+    height: calc(100vh - #{$navbar-height});
+    z-index: 1050;
+    border-radius: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    transition: all 0.3s ease-in-out;
+
+    > .card-header {
+      flex-shrink: 0;
+    }
+
+    > .card-body {
+      flex: 1;
+      overflow-y: auto;
+      max-height: none;
+    }
+
+    > .card-footer {
+      flex-shrink: 0;
+    }
+  }
+
+  &.start-collapsed > .card-body {
+    display: none;
+  }
+}
+
+// Maximize backdrop
+body.shidashi-card-maximized {
+  overflow: hidden;
+  &::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.5);
+    z-index: 1049;
+  }
+}
+
+// Collapsed card: soft-hide body & footer so Shiny outputs keep their width
+// and can still receive updates — only height is zeroed, not display.
+.card.shidashi-collapsed {
+  > .card-body {
+    height: 0 !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+  }
+  > .card-footer {
+    height: 0 !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    border: none !important;
+  }
+}
+
+// Card header: title + tools on the same line
+.card-header {
+  display: flex;
+  align-items: center;
+  padding: 0.5rem 1rem;
+
+  .card-title {
+    flex: 1;
+    font-size: 1.25rem;
+    font-weight: 500;
+    margin: 0;
+  }
+
+  .card-tools {
+    display: flex;
+    align-items: center;
+    gap: 0.15rem;
+    flex-shrink: 0;
+    margin-left: auto;
+
+    .btn.action-button,
+    .btn.shiny-download-link {
+      margin-bottom: 0;
+    }
+  }
+}
+
+// Tool buttons — matches AdminLTE3 .btn-tool convention
+.btn-tool {
+  background: transparent;
+  border: none;
+  color: rgba(0,0,0,0.5);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.25rem 0.5rem;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  border-radius: 0.2rem;
+  transition: color 0.15s;
+  text-decoration: none;
+
+  &:hover, &:focus {
+    color: $dark;
+    text-decoration: none;
+    outline: none;
+  }
+
+  .dark-mode & {
+    color: rgba($white, 0.6);
+    &:hover, &:focus { color: $white; }
+  }
+}
+
+// In colored card headers, tools should be white
+@each $name, $pair in $_card-themes {
+  $bg: list.nth($pair, 1);
+  @if $name != 'light' {
+    .card-#{$name}:not(.card-outline) .card-header .btn-tool {
+      color: rgba($white, 0.8);
+      &:hover, &:focus { color: $white; }
+    }
+    // Colored full card (bg-primary etc.)
+    .bg-#{$name} .btn-tool {
+      color: rgba($white, 0.8);
+      &:hover, &:focus { color: $white; }
+    }
+  }
+}
+
+// Card-tabs: tools li should be vertically centered, no nav-tab border effects
+.card.card-tabs .card-header {
+  border-bottom: none; // nav-tabs provides the border instead
+
+  // The <ul class="nav nav-tabs"> wraps title + tabs + tools
+  .nav-tabs {
+    flex: 1;          // fill full header width so ms-auto pushes tools to right edge
+    min-width: 0;
+    align-items: stretch;
+    flex-wrap: nowrap;
+
+    // Title li
+    > li:first-child {
+      align-self: center;
+    }
+
+    // Tools li (always has ms-auto)
+    > li.ms-auto {
+      align-self: center;
+      border-bottom: none !important;
+
+      > .card-tools {
+        padding: 0 0.5rem;
+        margin-left: 0;
+      }
+    }
+  }
+}
+
+// ==========================================================================
+// Back-to-top
+// ==========================================================================
+
+.shidashi-back-to-top {
+  position: fixed;
+  bottom: 1.25rem;
+  right: 1.25rem;
+  z-index: 1039;
+
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 0.5rem;
+  align-items: center;
+
+  // Break the btn-group into a vertical stack of separate round buttons
+  [role="group"] {
+    display: flex;
+    flex-direction: column-reverse;
+    gap: 0.5rem;
+    opacity: 0.6;
+    transition: opacity 200ms;
+
+    &.show, &:hover { opacity: 1; }
+  }
+
+  // Shared round-button base
+  .btn {
+    width: 2.5rem;
+    height: 2.5rem;
+    padding: 0;
+    border-radius: 50% !important;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25);
+    border: 1px solid rgba(0, 0, 0, 0.12);
+    background-color: var(--bs-body-bg, #{$white});
+    color: var(--bs-body-color, #{$dark});
+    font-size: 1rem;
+    line-height: 1;
+
+    &:hover, &:focus {
+      background-color: var(--bs-tertiary-bg, #{$light});
+      box-shadow: 0 3px 8px rgba(0, 0, 0, 0.3);
+    }
+  }
+
+  // AI agent pin toggle (added by JS for modules with agent tools)
+  .btn-ai-pin {
+    &.active, &.active:hover, &.active:focus {
+      background-color: var(--bs-primary, #{$primary});
+      border-color: var(--bs-primary, #{$primary});
+      color: #fff;
+    }
+  }
+
+  // Go-top button (chevron-up)
+  .btn-go-top {
+    order: 1; // appears on top in column-reverse
+  }
+
+  // Dropdown toggle (anchor jump menu)
+  .dropdown-toggle {
+    order: 0; // appears below the go-top button
+    font-size: 0.7rem;
+
+    &::after {
+      margin: 0; // centre the caret
+    }
+  }
+
+  // Hide the split-button visual separator artifacts
+  .border-right-1,
+  .border-left-1 {
+    border-left: none !important;
+    border-right: none !important;
+  }
+
+  // Dropdown menu positioning
+  .dropdown-menu {
+    margin-bottom: 0.25rem;
+  }
+}
+
+// ==========================================================================
+// Code display / info-box
+// ==========================================================================
+
+.info-box {
+  display: flex;
+  align-items: stretch;
+  margin-bottom: 1rem;
+  min-height: 80px;
+  padding: 0.5rem;
+  width: 100%;
+  background-color: var(--bs-card-bg, #{$white});
+  border-radius: var(--bs-card-border-radius, 0.375rem);
+  box-shadow: var(--bs-card-box-shadow, 0 0 1px rgba(0, 0, 0, 0.125), 0 1px 3px rgba(0, 0, 0, 0.2));
+  color: var(--bs-card-color, inherit);
+  position: relative;
+
+  & .code-display {
+    @include padding($size: 0);
+    @include margin($size: -0.5, $unit: 1em);
+  }
+
+  .info-box-icon {
+    border-radius: var(--bs-card-inner-border-radius, 0.325rem);
+    align-items: center;
+    display: flex;
+    font-size: 1.875rem;
+    justify-content: center;
+    text-align: center;
+    width: 70px;
+
+    > img {
+      max-width: 100%;
+    }
+  }
+
+  .info-box-content {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    line-height: 1.8;
+    flex: 1;
+    padding: 0 10px;
+    width: 100%;
+  }
+
+  .info-box-number {
+    display: block;
+    margin-top: 0.25rem;
+    font-weight: 700;
+  }
+
+  .progress-description,
+  .info-box-text {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .progress {
+    background-color: rgba(0, 0, 0, 0.125);
+    height: 2px;
+    margin: 5px 0;
+  }
+
+  .progress .progress-bar {
+    background-color: $white;
+  }
+}
+
+.code-display pre { @include padding($size: 0); }
+
+.card-footer.code-display .info-box { @include border-radius(0); }
+
+// ==========================================================================
+// Card accordion
+// ==========================================================================
+
+.card-accordion {
+  &.card-tools {
+    @include position(absolute);
+    right: 0;
+    margin: 7px 5px;
+  }
+  &.card-header {
+    @include padding($size: 0);
+    @include position(relative);
+
+    & .card-accordion-title { @include padding($size: 10); }
+    & [data-bs-toggle="collapse"] { cursor: pointer; }
+  }
+}
+
+// Accordion — styled to match bslib::accordion (BS5)
+.card-accordion-item {
+  border: var(--bs-accordion-border-width, 1px) solid var(--bs-accordion-border-color, var(--bs-border-color));
+  border-radius: var(--bs-accordion-border-radius, var(--bs-border-radius));
+  margin-bottom: -1px; // overlap borders like BS5 accordion
+  background-color: var(--bs-accordion-bg, var(--bs-body-bg));
+  overflow: hidden;
+
+  &:first-child {
+    border-top-left-radius: var(--bs-accordion-border-radius, var(--bs-border-radius));
+    border-top-right-radius: var(--bs-accordion-border-radius, var(--bs-border-radius));
+  }
+  &:last-child {
+    border-bottom-left-radius: var(--bs-accordion-border-radius, var(--bs-border-radius));
+    border-bottom-right-radius: var(--bs-accordion-border-radius, var(--bs-border-radius));
+    margin-bottom: 0;
+  }
+
+  .card-accordion-header {
+    padding: 0;
+    border-bottom: none;
+    background-color: var(--bs-accordion-btn-bg, transparent);
+  }
+
+  .card-accordion-title {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    padding: var(--bs-accordion-btn-padding-y, 0.75rem) var(--bs-accordion-btn-padding-x, 1.25rem);
+    font-size: 1.12rem; // 0.8× card-title (1.4rem)
+    font-weight: 500;
+    color: var(--bs-accordion-btn-color, var(--bs-body-color));
+    text-align: left;
+    cursor: pointer;
+    transition: color 0.15s ease-in-out, background-color 0.15s ease-in-out;
+
+    &::after {
+      content: "";
+      flex-shrink: 0;
+      width: var(--bs-accordion-btn-icon-width, 1.25rem);
+      height: var(--bs-accordion-btn-icon-width, 1.25rem);
+      margin-left: auto;
+      background-image: var(--bs-accordion-btn-icon, url('data:image/svg+xml,%3csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27 fill=%27%23212529%27%3e%3cpath fill-rule=%27evenodd%27 d=%27M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z%27/%3e%3c/svg%3e'));
+      background-repeat: no-repeat;
+      background-size: var(--bs-accordion-btn-icon-width, 1.25rem);
+      transition: transform 0.2s ease-in-out;
+    }
+
+    &.collapsed::after {
+      transform: rotate(-90deg);
+    }
+
+    a {
+      color: inherit;
+      text-decoration: none;
+    }
+  }
+
+  .card-body {
+    padding: var(--bs-accordion-body-padding-y, 1rem) var(--bs-accordion-body-padding-x, 1.25rem);
+  }
+
+  .card-footer {
+    border-top: 1px solid var(--bs-accordion-border-color, var(--bs-border-color));
+    padding: 0.5rem var(--bs-accordion-body-padding-x, 1.25rem);
+  }
+}
+
+// ==========================================================================
+// Card2 (direct chat / side panel)
+// ==========================================================================
+
+.card2-body {
+  position: relative;
+  overflow: hidden;
+
+  display: flex;
+
+  .direct-chat-messages {
+    flex: 1;
+    min-width: 0;
+    overflow-y: auto;
+    transition: transform 0.3s ease;
+  }
+
+  .direct-chat-contacts {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 100%;
+    height: 100%;
+    overflow-y: auto;
+    transform: translateX(100%);
+    transition: transform 0.3s ease;
+    border-left: 1px solid var(--bs-border-color, #{$border-color});
+    background-color: rgba($light, 0.95);
+    z-index: 2;
+
+    .dark-mode & {
+      border-left-color: $light-dark;
+      background-color: rgba($dark, 0.95);
+    }
+
+    hr { border-color: var(--bs-border-color, #{$hr-color}); }
+  }
+
+  &.direct-chat-contacts-open {
+    .direct-chat-messages {
+      transform: translateX(-30%);
+      pointer-events: none;
+    }
+    .direct-chat-contacts {
+      transform: translateX(0);
+    }
+  }
+}
+
+// The open class is toggled on the parent .card.direct-chat element
+.card.direct-chat.direct-chat-contacts-open .card2-body {
+  .direct-chat-messages {
+    transform: translateX(-30%);
+    pointer-events: none;
+  }
+  .direct-chat-contacts {
+    transform: translateX(0);
+  }
+}
+
+// ==========================================================================
+// Progress
+// ==========================================================================
+
+.progress-error { @include display(none, true); }
+.progress-message { @include display(block); }
+.shidashi-progress-error {
+  & .progress-error {
+    @include display(block, true);
+    color: $color-error !important;
+  }
+  & .progress-message { @include display(none); }
+  & .progress-bar { background-color: $color-error !important; }
+}
+
+// ==========================================================================
+// Flip box
+// ==========================================================================
+
+.flip-box {
+  background-color: transparent;
+  border: none;
+  perspective: 1000px;
+  padding: 0 !important;
+  position: relative;
+
+  &[data-toggle="click"] .flip-box-front,
+  &[data-toggle="click-front"] .flip-box-front,
+  &[data-bs-toggle="click"] .flip-box-front,
+  &[data-bs-toggle="click-front"] .flip-box-front {
+    cursor: pointer;
+  }
+
+  & .flip-box-inner {
+    position: relative;
+    width: 100%;
+    margin: 0 !important;
+    padding: 0 !important;
+    transition: transform 0.5s;
+    transition-timing-function: cubic-bezier(1, 0, 1, 1);
+    transform-style: preserve-3d;
+
+    & .flip-box-front,
+    & .flip-box-back {
+      width: 100%;
+      margin: 0 !important;
+      padding: 0 !important;
+      -webkit-backface-visibility: hidden;
+      backface-visibility: hidden;
+    }
+    & .flip-box-front {
+      position: relative;
+    }
+    & .flip-box-back {
+      position: absolute;
+      top: 0;
+      z-index: 9999;
+      transform: rotateY(180deg);
+      pointer-events: none;
+    }
+  }
+
+  &.fill .flip-box-inner,
+  &.fill .flip-box-front {
+    @include fill-height();
+    @include fill-width();
+  }
+
+  &.active { z-index: 1; }
+  &.active .flip-box-inner { transform: rotateY(180deg); }
+  &.active .flip-box-inner .flip-box-back { pointer-events: auto; }
+  &.active .flip-box-inner .flip-box-front { pointer-events: none; }
+}
+
+.card-body .flip-box {
+  & .flip-box-inner .flip-box-back {
+    max-height: 100%;
+    max-width: 100%;
+    &, & * { overflow: hidden; }
+  }
+  &.active .flip-box-inner .flip-box-back { overflow-y: auto; }
+}
+
+// ==========================================================================
+// Shiny notification panel
+// ==========================================================================
+
+#shiny-notification-panel {
+  width: 350px;
+  background-clip: padding-box;
+  bottom: 70px;
+  @include border-radius(0.25, 1rem);
+
+  & .shiny-notification-close {
+    @include visibility(hidden);
+    color: $notification-close;
+    font-size: 24px;
+  }
+
+  & .shiny-notification {
+    background-color: $dark;
+    border: 1px solid rgba(0, 0, 0, 0.1);
+    box-shadow: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.1);
+    color: $white;
+    opacity: 0.9;
+
+    & .progress {
+      height: 3px;
+      background: var(--bs-secondary-bg, #{$progress-bg});
+      margin-top: 24px;
+      margin-bottom: -30px;
+
+      & .progress-bar { background: $primary; }
+    }
+
+    & .progress-text .progress-message {
+      display: block;
+      margin-bottom: 10px;
+      width: 100%;
+      height: 20px;
+      overflow: clip;
+      text-overflow: clip;
+    }
+  }
+}
+
+body.dark-mode #shiny-notification-panel .shidashi-notification {
+  background-color: $white;
+  color: var(--bs-body-color, #{$dark-mode-bg});
+}
+
+// ==========================================================================
+// Drawer (off-canvas right panel)
+// ==========================================================================
+
+.shidashi-drawer {
+  
+  position: fixed;
+  top: $navbar-height;
+  right: 0;
+  width: 480px;
+  max-width: 90vw;
+  height: calc(100vh - #{$navbar-height});
+  z-index: 1045;
+  background-color: var(--bs-body-bg, #{$white});
+  color: var(--bs-body-color, #{$dark});
+  box-shadow: -4px 0 12px rgba(0,0,0,0.15);
+  transform: translateX(calc(100% + 20px));
+  transition: transform 0.3s ease;
+  overflow: hidden;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+
+  body.in-iframe & {
+    top: 0;
+    height: 100vh;
+  }
+
+  &.open {
+    transform: translateX(0);
+  }
+
+  // When navbar is hidden, revert to full viewport height
+  body.navbar-hidden & {
+    top: 0;
+    height: 100vh;
+  }
+
+  shiny-chat-input textarea {
+    --bs-border-radius: 5px;
+  }
+
+  // Close tab — sits on the drawer's left edge, hidden by default.
+  // Shown only when body has .shidashi-drawer-no-overlay.
+  .shidashi-drawer-close-tab {
+    display: none;
+    flex-shrink: 0;
+  }
+
+  // Drawer tab navigation
+  .shidashi-drawer-tabs {
+    flex-shrink: 0;
+    padding: 0.5rem 0.5rem 0;
+  }
+
+  // Drawer tab content — fills remaining height, scrollable per pane
+  .shidashi-drawer-tab-content {
+    flex: 1 1 auto;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+
+    > .tab-pane {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      padding: 1rem;
+
+      // Chat pane: flex column, input pinned at bottom
+      &#shidashi-drawer-chat {
+        display: flex;
+        flex-direction: column;
+        padding: 0;
+
+        &.active {
+          display: flex;
+        }
+      }
+    }
+  }
+
+  .dark-mode & {
+    background-color: $dark;
+    color: var(--bs-body-color, #{$dark-mode-text});
+    box-shadow: -4px 12px 12px rgba(0,0,0,0.4);
+  }
+}
+
+// Chatbot stop button — positioned inside shiny-chat-input next to send button
+.shidashi-chatbot-stop {
+  display: none;
+  position: absolute;
+  bottom: calc(6px + var(--_input-padding-bottom, 0px));
+  right: 8px;
+  background-color: var(--bs-body-bg);
+  color: var(--bs-danger, #{$danger});
+  transition: color 0.25s ease-in-out;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  line-height: 16px;
+  border-radius: 50%;
+  z-index: 10;
+
+  &:hover {
+    color: color.scale($danger, $lightness: -15%);
+  }
+
+  &.shidashi-chatbot-stop-visible {
+    display: block;
+  }
+}
+
+// Chatbot controls bar (conversation, mode, policy selectors)
+.shidashi-chatbot-controls {
+  flex-shrink: 0;
+  font-size: 0.75rem;
+  // Allow select dropdowns to overflow upward
+  overflow: visible;
+  line-height: 1;
+
+  // Conversation selector takes remaining space
+  .shidashi-chatbot-conv-select {
+    min-width: 0; // Allow text truncation
+  }
+
+  // New conversation button
+  .shidashi-chatbot-ops-btn {
+    flex-shrink: 0;
+    margin: 0;
+    font-size: 0.65rem;
+    line-height: 1.5;
+    border-color: transparent;
+    margin-bottom: 3px;
+  }
+
+  // Compact form controls
+  .form-group {
+    margin-bottom: 0;
+  }
+
+  .form-control,
+  .form-select {
+    font-size: 0.7rem;
+    padding: 0.15rem 0.4rem;
+    height: auto;
+    line-height: 1;
+  }
+
+  .selectize-dropdown {
+    transform: translateY(calc(-100% - 1.75rem));
+    min-width: 200px !important;
+  }
+
+  .selectize-input {
+    min-height: 26px;
+    height: 26px;
+    overflow: clip;
+    padding: 2px 12px;
+    border-color: transparent;
+
+    &:hover {
+      border-color: var(--bs-border-color);
+    }
+  }
+  
+}
+
+// Chatbot status bar (model, tokens, cost)
+.shidashi-chatbot-status {
+  flex-shrink: 0;
+  border-top: 1px solid $border-color;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+
+  .shidashi-chatbot-status-model {
+    max-width: 40%;
+    text-overflow: ellipsis;
+    overflow: hidden;
+  }
+
+  .shidashi-chatbot-status-counter {
+    cursor: default;
+  }
+}
+
+// Blinking animation for recalculating status
+.shidashi-chatbot-status-recalculating {
+  animation: shidashi-status-blink 2s infinite;
+}
+
+@keyframes shidashi-status-blink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+// Strikethrough for unknown cost
+.shidashi-chatbot-status-unknown {
+  text-decoration: line-through;
+}
+
+// Code copy button in pre blocks
+.shidashi-code-copy {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+  padding: 0.25rem;
+  background: var(--bs-secondary-bg, #{$light});
+  border: 1px solid var(--bs-border-color, #{$border-color});
+  border-radius: 0.25rem;
+  color: var(--bs-secondary-color, #{$secondary});
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s ease-in-out, background 0.15s ease-in-out;
+  line-height: 1;
+  z-index: 10;
+
+  &:hover {
+    background: var(--bs-tertiary-bg, #{color.scale($light, $lightness: -5%)});
+    color: var(--bs-body-color, #{$dark});
+  }
+
+  &.copied {
+    color: var(--bs-success, #{$success});
+  }
+
+  // Show on hover of pre block
+  pre:hover & {
+    opacity: 1;
+  }
+}
+
+// Toast notification
+.shidashi-toast-container {
+  position: fixed;
+  bottom: 1rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
+  pointer-events: none;
+}
+
+.shidashi-toast {
+  background: var(--bs-dark, #{$dark});
+  color: var(--bs-light, #{$light});
+  padding: 0.5rem 1rem;
+  border-radius: 0.375rem;
+  font-size: 0.875rem;
+  opacity: 0;
+  transform: translateY(1rem);
+  transition: opacity 0.3s ease, transform 0.3s ease;
+
+  &.show {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+// Drawer content — fills remaining height, allows children to flex
+.shidashi-drawer-content {
+  flex: 1 1 auto;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  font-size: small;
+  padding: 0.5rem;
+
+  // The shiny uiOutput wrapper must also flex-fill
+  > .shiny-html-output {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  // shinychat container inside the drawer should fill remaining space
+  shiny-chat-container {
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+  }
+
+  // Prevent chat message content from overflowing the drawer
+  shiny-chat-message {
+    min-width: 0;
+    overflow-wrap: break-word;
+    word-break: break-word;
+
+    pre {
+      overflow-x: auto;
+      max-width: 100%;
+    }
+
+    table {
+      display: block;
+      overflow-x: auto;
+      max-width: 100%;
+    }
+  }
+}
+
+
+// No-overlay mode — class on <body>
+body.shidashi-drawer-no-overlay {
+  // Hide the overlay entirely
+  .shidashi-drawer-overlay {
+    display: none !important;
+  }
+
+  // Show the close button at top-right of the drawer
+  .shidashi-drawer .shidashi-drawer-close-tab {
+    position: absolute;
+    top: 0.65rem;
+    right: 0.65rem;
+    width: 28px;
+    height: 28px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    z-index: 1;
+    color: var(--bs-body-color, #{$dark});
+    font-size: 1rem;
+    opacity: 0.5;
+    transition: opacity 0.2s, background-color 0.2s;
+
+    &:hover {
+      opacity: 1;
+      background-color: rgba(0,0,0,0.08);
+    }
+  }
+
+  // Hide close tab when drawer is closed
+  .shidashi-drawer:not(.open) .shidashi-drawer-close-tab {
+    display: none;
+  }
+
+  // Dark-mode adjustments for the close tab
+  &.dark-mode .shidashi-drawer .shidashi-drawer-close-tab {
+    color: var(--bs-body-color, #{$dark-mode-text});
+
+    &:hover {
+      background-color: rgba(255,255,255,0.1);
+    }
+  }
+}
+
+.shidashi-drawer-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.3);
+  z-index: 1044;
+  top: $navbar-height;
+
+  body.in-iframe & {
+    top: 0;
+    inset: 0;
+    height: 100vh;
+  }
+
+  &.open {
+    display: block;
+  }
+}
+
+// ==========================================================================
+// IRS (ionRangeSlider) overrides
+// ==========================================================================
+
+.irs.irs--shiny {
+  .irs-bar {
+    background: $primary;
+    border-top: 1px solid $primary;
+    border-bottom: 1px solid $primary;
+    top: 25px;
+    height: 8px;
+  }
+  .irs-from,
+  .irs-to,
+  .irs-single {
+    background-color: $primary;
+
+    &::before {
+      border-top-color: $primary;
+    }
+  }
+  .irs-handle {
+    top: 17px;
+
+    &,
+    &:focus-visible,
+    &:active {
+      background-color: #FFF;
+    }
+  }
+  .irs-min,
+  .irs-max {
+    color: var(--bs-body-color, #{$dark});
+    background-color: var(--bs-tertiary-bg, #{$light});
+  }
+
+  .dark-mode & {
+    .irs-grid-text {
+      color: var(--bs-body-color, #{$dark-mode-text});
+    }
+    .irs-min,
+    .irs-max {
+      color: var(--bs-body-color, #{$dark-mode-text});
+      background-color: color.adjust($dark, $lightness: 8%);
+    }
+  }
+}
+
+// ==========================================================================
+// Navbar-hidden mode
+// ==========================================================================
+
+body.shidashi-navbar-hidden {
+  .shidashi-header {
+    display: none !important;
+  }
+  .shidashi-content {
+    height: 100vh;
+  }
+  .card.shidashi-maximized {
+    top: 0;
+    height: 100vh;
+  }
+}
+
+// ==========================================================================
+// BS3 compat shim
+// ==========================================================================
+
+.col-xs-12 {
+  width: 100%;
+}
+
+// ==========================================================================
+// Grouped input box
+// ==========================================================================
+
+.group-input-box {
+  padding: 0.5rem;
+  margin-bottom: 0.75rem;
+  border: 1px solid var(--bs-border-color, #{$border-color});
+  border-radius: var(--bs-border-radius, 0.375rem);
+  background-color: var(--bs-body-bg, #{$white});
+
+  .dark-mode & {
+    background-color: $dark;
+    border-color: $light-dark;
+  }
+}
+
+// ==========================================================================
+// Form width constraints
+// ==========================================================================
+
+select.form-control {
+  max-width: 100%;
+}
+
+.form-group {
+  margin-bottom: 0.75rem;
+  max-width: 100%;
+}
+
+form {
+  max-width: 100%;
+}
+
+// Card-header form-group: remove bottom margin so aligned inputs sit flush
+.card-header .form-group {
+  margin-bottom: 0;
+}
+
+// ==========================================================================
+// Toast z-index
+// ==========================================================================
+
+#shidashi-toast-container {
+  z-index: 1090 !important;
+}
+
+// ==========================================================================
+// Output widget overlay (download/popout icons)
+// ==========================================================================
+
+// .shidashi-output-widget-wrapper uses Bootstrap's position-relative class
+// applied via JS — no additional position rule needed here.
+
+.shidashi-output-widget-container {
+  position: absolute;
+  z-index: 10;
+  display: flex;
+  gap: 0.15rem;
+  opacity: 0;
+  transition: opacity 0.2s;
+  pointer-events: none;
+}
+
+.shidashi-output-widget-wrapper:hover .shidashi-output-widget-container {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.shidashi-output-widget-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 0.25rem;
+  background-color: rgba(0, 0, 0, 0.35);
+  color: #fff;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.15s;
+  line-height: 1;
+
+  &:hover {
+    background-color: rgba(0, 0, 0, 0.6);
+    color: #fff;
+    text-decoration: none;
+  }
+}
+
+// ==========================================================================
+// Dark-mode tweaks
+// ==========================================================================
+
+body.dark-mode {
+  // Override BS5 custom properties so child components inherit dark values
+  --bs-body-bg: #{$dark-mode-bg};
+  --bs-body-color: #{$dark-mode-text};
+  --bs-border-color: #{$light-dark};
+
+  background-color: var(--bs-body-bg);
+  color: var(--bs-body-color);
+
+  .card {
+    background-color: $dark;
+    color: var(--bs-body-color);
+  }
+
+  .card-header {
+    border-bottom-color: $light-dark;
+  }
+
+  .card-footer {
+    background-color: color.adjust($dark, $lightness: 3%);
+    border-top-color: $light-dark;
+    color: var(--bs-body-color);
+  }
+
+  .shidashi-header {
+    background-color: $dark;
+    border-bottom-color: $light-dark;
+    color: var(--bs-body-color);
+  }
+
+  // Navbar elements within header
+  .navbar {
+    color: var(--bs-body-color);
+
+    .navbar-brand,
+    .nav-link {
+      color: var(--bs-body-color);
+
+      &:hover, &:focus {
+        color: $white;
+      }
+    }
+
+    .navbar-toggler {
+      border-color: rgba($white, 0.1);
+    }
+
+    .navbar-toggler-icon {
+      filter: invert(1) grayscale(100%) brightness(200%);
+    }
+  }
+
+  pre,
+  code {
+    background-color: color.adjust($dark, $lightness: 8%);
+    color: var(--bs-body-color);
+  }
+
+  pre > code {
+    background-color: transparent;
+  }
+
+  // Highlight.js dark-mode override
+  pre code.hljs {
+    background-color: color.adjust($dark, $lightness: 8%);
+  }
+
+  .info-box {
+    background-color: $dark;
+    color: var(--bs-body-color);
+    box-shadow: 0 0 1px rgba(0, 0, 0, 0.3), 0 1px 3px rgba(0, 0, 0, 0.4);
+  }
+
+  // Accordion dark mode
+  .card-accordion-item {
+    background-color: $dark;
+    border-color: $light-dark;
+    color: var(--bs-body-color);
+
+    .card-accordion-header {
+      background-color: color.adjust($dark, $lightness: 3%);
+    }
+
+    .card-accordion-title {
+      color: var(--bs-body-color);
+
+      &::after {
+        // chevron icon in light color for dark mode
+        background-image: url('data:image/svg+xml,%3csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27 fill=%27%23e9ecef%27%3e%3cpath fill-rule=%27evenodd%27 d=%27M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z%27/%3e%3c/svg%3e');
+      }
+    }
+  }
+
+  // Buttons — ensure visibility in dark mode
+  .btn-default,
+  .btn-light {
+    background-color: $light-dark;
+    border-color: $gray;
+    color: var(--bs-body-color);
+
+    &:hover, &:focus {
+      background-color: $gray;
+      border-color: $gray;
+      color: $white;
+    }
+  }
+
+  .btn-outline-secondary {
+    color: var(--bs-body-color);
+    border-color: $gray;
+
+    &:hover, &:focus {
+      background-color: $gray;
+      color: $white;
+    }
+  }
+
+  // Shiny modal dialog
+  .modal-content {
+    background-color: $dark;
+    color: var(--bs-body-color);
+    border-color: $light-dark;
+  }
+
+  .modal-header {
+    border-bottom-color: $light-dark;
+
+    .btn-close {
+      filter: invert(1) grayscale(100%) brightness(200%);
+    }
+  }
+
+  .modal-footer {
+    border-top-color: $light-dark;
+  }
+
+  // Nav tabs / pills in card headers
+  .card.card-tabs .card-header .nav-tabs {
+    border-bottom-color: $light-dark;
+
+    .nav-link {
+      color: var(--bs-body-color);
+
+      &:hover, &:focus {
+        color: $white;
+        background-color: rgba($white, 0.08);
+        border-color: transparent;
+      }
+
+      &.active {
+        background-color: $dark;
+        color: $white;
+        border-color: $light-dark $light-dark $dark;
+      }
+    }
+  }
+
+  // Form controls (text inputs, selects, textareas)
+  .form-control,
+  .form-select,
+  .shiny-input-container input[type="text"],
+  .shiny-input-container input[type="number"],
+  .shiny-input-container input[type="search"],
+  .shiny-input-container textarea,
+  .shiny-input-container select {
+    background-color: color.adjust($dark, $lightness: 5%);
+    color: var(--bs-body-color);
+    border-color: $light-dark;
+
+    &::placeholder {
+      color: $gray;
+      opacity: 0.8;
+    }
+
+    &:focus {
+      background-color: color.adjust($dark, $lightness: 8%);
+      color: var(--bs-body-color);
+      border-color: $info;
+    }
+  }
+
+  // Tables
+  .table,
+  table {
+    --bs-table-bg: transparent;
+    --bs-table-color: var(--bs-body-color);
+    --bs-table-border-color: #{$light-dark};
+    --bs-table-striped-bg: #{color.adjust($dark, $lightness: 3%)};
+    --bs-table-hover-bg: #{color.adjust($dark, $lightness: 6%)};
+
+    color: var(--bs-body-color);
+
+    > thead {
+      background-color: color.adjust($dark, $lightness: 5%);
+      border-bottom-color: $light-dark;
+    }
+
+    > tbody > tr {
+      border-bottom-color: $light-dark;
+    }
+
+    th, td {
+      border-color: $light-dark;
+    }
+  }
+
+  // DataTables integration
+  .dataTables_wrapper {
+    color: var(--bs-body-color);
+
+    .dataTables_filter input,
+    .dataTables_length select {
+      background-color: color.adjust($dark, $lightness: 5%);
+      color: var(--bs-body-color);
+      border-color: $light-dark;
+    }
+  }
+}

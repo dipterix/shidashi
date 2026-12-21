@@ -1,0 +1,16 @@
+{
+  "name": "shidashi-dev",
+  "private": true,
+  "description": "Builds and tests the shidashi R and Python packages and the browser code they share, from the repository root",
+  "scripts": {
+    "build": "npm run build:js && npm run build:r && npm run build:py",
+    "build:js": "npm --prefix js run build && npm --prefix js/stream-viz run build",
+    "build:r": "npm run document && Rscript -e \"dir.create('dist/r', recursive = TRUE, showWarnings = FALSE); devtools::build('.', path = 'dist/r')\"",
+    "build:py": "node tools/venv.mjs python -m build --outdir dist/py",
+    "document": "Rscript -e \"devtools::document('.')\"",
+    "test": "npm run test:js && npm run test:r && npm run test:py",
+    "test:js": "npm --prefix js test",
+    "test:r": "Rscript -e \"devtools::test('.', stop_on_failure = TRUE)\"",
+    "test:py": "node tools/venv.mjs ruff check pkg-py && node tools/venv.mjs pyright && node tools/venv.mjs pytest"
+  }
+}

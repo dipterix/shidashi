@@ -1,0 +1,46 @@
+# The browser bundle, its images and the MCP proxy have one source each (js/
+# and mcp-proxy/); js/sync.mjs copies the bundle and the images into inst/,
+# and the proxy into inst/ and pkg-py/, and the copies are committed (the
+# Python build copies R's bundle, see pkg-py/hatch_build.py). This check
+# fails when a copy is out of date, or when a
+# clean build from the locked dependencies gives files other than the
+# committed ones.
+name: assets-check
+
+on:
+  push:
+    branches: [main, py]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  assets-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Package copies match their sources
+        run: node js/sync.mjs --check
+
+      - name: Install the locked build dependencies
+        run: |
+          npm ci --prefix js
+          npm ci --prefix js/stream-viz
+
+      - name: Build
+        run: |
+          npm run build --prefix js
+          npm run build --prefix js/stream-viz
+
+      - name: The build gives the committed files
+        run: |
+          git diff --exit-code -- inst pkg-py
+          git status --porcelain -- inst pkg-py
+          test -z "$(git status --porcelain -- inst pkg-py)"

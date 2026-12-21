@@ -1,10 +1,15 @@
 # Workflow derived from https://github.com/r-lib/actions/tree/v2/examples
 # Need help debugging build failures? Start at https://github.com/r-lib/actions#where-to-find-help
+# The R package lives at the repository root; changes limited to pkg-py/ or
+# js/ sources do not start this check
 on:
   push:
-    branches: [main, master]
+    # py: remove after the Python 0.1 merge
+    branches: [main, master, py]
+    paths: ['R/**', 'man/**', 'inst/**', 'tests/**', 'DESCRIPTION', 'NAMESPACE', 'LICENSE', '.Rbuildignore', '.github/workflows/R-CMD-check.yaml']
   pull_request:
     branches: [main, master]
+    paths: ['R/**', 'man/**', 'inst/**', 'tests/**', 'DESCRIPTION', 'NAMESPACE', 'LICENSE', '.Rbuildignore', '.github/workflows/R-CMD-check.yaml']
 
 name: R-CMD-check
 
