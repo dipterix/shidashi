@@ -20,7 +20,7 @@ import yaml
 _ID = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _SHARED_ID_ALPHABET = string.ascii_lowercase + string.digits
 # modules.yaml keys that describe a menu item; any other key goes into its link
-_ITEM_KEYS = frozenset({"order", "group", "label", "icon", "badge", "module", "hidden"})
+_ITEM_KEYS = frozenset({"order", "group", "label", "icon", "badge", "module", "hidden", "enable_comments"})
 # The order of modules and groups that do not give one
 _DEFAULT_ORDER = 9999.0
 

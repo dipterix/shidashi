@@ -2,6 +2,7 @@
 % Please edit documentation in R/comments.R
 \name{comments}
 \alias{comments}
+\alias{comments_enabled}
 \alias{enable_comments}
 \alias{disable_comments}
 \alias{get_comments}
@@ -10,12 +11,20 @@
 \alias{add_comment_tags}
 \title{Enable or Manage Shiny-Injected UI Comments}
 \usage{
+comments_enabled(
+  session = shiny::getDefaultReactiveDomain(),
+  module_id = NULL,
+  root_path = NULL
+)
+
 enable_comments(
   session = shiny::getDefaultReactiveDomain(),
   tags = character(),
+  state_key = NULL,
   context = NULL,
   storage_path = NULL,
   store = NULL,
+  enabled = comments_enabled(session = session),
   capture_screenshot = TRUE,
   capture_images = TRUE,
   capture_tables = TRUE,
@@ -33,7 +42,8 @@ get_comments(
   session = shiny::getDefaultReactiveDomain(),
   module_id = NULL,
   tags = NULL,
-  status = NULL,
+  digest = NULL,
+  archived = NULL,
   store = NULL
 )
 
@@ -51,8 +61,21 @@ add_comment_tags(
 \item{session}{Shiny session (defaults to
 \code{shiny::getDefaultReactiveDomain()}).}
 
+\item{module_id}{optional module ID filter for \code{get_comments()} or
+target module for \code{comments_enabled()}. In \code{get_comments()},
+\code{NULL} (default) or \code{"all"} includes comments from all modules.}
+
+\item{root_path}{optional project root path for \code{comments_enabled()}.}
+
 \item{tags}{character vector of preset tags shown in the tag selector.
 Merged with any tags already saved on disk.}
+
+\item{state_key}{optional Shiny \code{\link[shiny]{reactive}()} expression
+or function \code{function()} / \code{function(session)} returning a state
+object (for example \code{list(subject = input$subject)}). Its value is
+hashed via \code{\link[digest]{digest}()} to scope visible comments to
+matching application states. Defaults to \code{NULL}, which uses
+\code{digest::digest(list())}.}
 
 \item{context}{optional module/developer context written into
 \file{context.md}. May be a character string (Markdown), a named list, or
@@ -60,11 +83,18 @@ a function \code{function(session)} evaluated inside \code{shiny::isolate()}
 when a comment is created.}
 
 \item{storage_path}{optional directory path where \file{comment-*/} folders
-are saved. Defaults to \file{modules/\{module_id\}/comments} inside a
-\pkg{shidashi} module, or \file{comments} in the working directory for
+are saved. Defaults to \file{comments} inside the \pkg{shidashi}
+application root, or \file{comments} in the working directory for
 standalone Shiny apps.}
 
 \item{store}{optional \code{\link{comment_store}()} object to reuse directly.}
+
+\item{enabled}{logical; whether comments are enabled for this session.
+Defaults to \code{comments_enabled(session = session)}, which honors
+\code{template_settings$get("enable_comments", TRUE)} and per-module
+\code{enable_comments: no} overrides in \file{modules.yaml}. When
+\code{FALSE}, commenting is disabled on the session without initializing
+storage or observers.}
 
 \item{capture_screenshot}{logical; capture \file{screenshot.png} of the
 selected UI region in the browser (including \pkg{threeBrain} WebGPU /
@@ -98,16 +128,24 @@ invoked after \code{"add"}, \code{"update"}, or \code{"delete"}.}
 \code{\link[shiny]{insertUI}()}. \code{"auto"} injects automatically when
 running outside a \pkg{shidashi} template.}
 
-\item{module_id, status}{optional filters for \code{get_comments()}.}
+\item{digest}{optional state digest filter for \code{get_comments()};
+defaults to the active session's current state digest, or pass \code{"all"}
+to include all digests.}
+
+\item{archived}{optional logical filter for \code{get_comments()}
+(\code{FALSE} for Open comments only, \code{TRUE} for Archived only,
+\code{NULL} for both).}
 
 \item{id}{character string; comment ID for \code{read_comment()}.}
 }
 \value{
+\code{comments_enabled} returns \code{TRUE} or \code{FALSE}.
 \code{enable_comments} returns the active \code{shidashi_comment_store}
-invisibly. \code{get_comments} returns a list of lightweight comment
-summaries (reactive). \code{read_comment} loads the full record and file
-contents from disk for a single comment ID. \code{get_comment_tags} returns
-the character vector of available tags (reactive).
+invisibly (or \code{NULL} invisibly when \code{enabled} is \code{FALSE}).
+\code{get_comments} returns a list of lightweight comment summaries
+(reactive). \code{read_comment} loads the full record and file contents from
+disk for a single comment ID. \code{get_comment_tags} returns the character
+vector of available tags (reactive).
 }
 \description{
 Enables interactive, selection-based commenting and tagging on a Shiny
@@ -117,10 +155,20 @@ app). Users can select text or pick any visible widget, table, plot, or
 button, enter feedback, and choose or create tags.
 
 Each comment is stored on disk as a self-contained folder under
-\file{modules/\{module_id\}/comments/comment-\{yymmddTHHMMSS\}-\{rand4\}/}
-(or \file{comments/} in standalone apps) containing \file{context.md},
-\file{content.html}, \file{content.md}, \file{screenshot.png}, visible
-figure attachments (\file{figures/}), visible tables (\file{tables/}), and
-\file{meta.json}. Only lightweight summaries are kept in memory, and users
-can edit and re-save comments in the UI at any time.
+\file{comments/comment-\{yymmddTHHMMSS\}-\{rand4\}/} at the application root
+containing \file{context.md}, \file{content.html}, \file{content.md},
+\file{screenshot.png}, visible figure attachments (\file{figures/}), visible
+tables (\file{tables/}), and \file{meta.json}. Only lightweight summaries
+are kept in memory, and screenshots are streamed directly from disk on
+demand.
+
+Comments are filtered automatically by the \code{\link[digest]{digest}()}
+hash of \code{state_key} (defaulting to \code{digest::digest(list())}),
+sharing comments across modules that produce the same state digest (include
+\code{module_id} in \code{state_key} to isolate per module). Cross-module
+comments only allow editing the comment text and tags (never re-capturing
+screenshots or inputs). Comments created during the
+current application launch (matching the token created by
+\code{\link{init_app}()}) appear as \emph{Open}; comments from previous
+launches automatically appear as \emph{Archived}.
 }

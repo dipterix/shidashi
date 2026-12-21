@@ -3,6 +3,7 @@ library(shidashi)
 
 server <- function(input, output, session, ...) {
 
+  shidashi::enable_comments(session = session)
   server_notification(input, output, session, ...)
   server_progress(input, output, session, ...)
   server_info_box(input, output, session, ...)

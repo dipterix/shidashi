@@ -1,15 +1,19 @@
 /**
- * Shidashi UI Commenting & Tagging Controller
+ * Shidashi UI Commenting & Tagging Controller (v2)
  *
- * VS Code / Claude Code plan-review style commenting for Shiny UIs:
+ * State-aware, session-scoped UI commenting for Shiny:
  * - Drag-select any UI content -> floating "Comment" button -> inline composer
  * - Element Picker mode (Alt+Shift+C or toolbar) for plots, threeBrain
  *   WebGPU/WebGL2 canvases, tables, cards, and Shiny widgets
  * - Choose existing tags or create new tags inline
- * - Non-destructive highlights (CSS Custom Highlight API + overlay fallback)
- * - Edit & re-save any saved comment at any time (inline popover or panel)
- * - Extracts visible UI content (HTML + Markdown), selection screenshot.png,
- *   visible figure attachments, visible tables, and covered Shiny elements
+ * - Server filters comments by (module_id, state digest); Open vs Archived
+ *   is determined automatically by matching the current app launch token
+ * - Panel tabs: Open (default), Archived, All
+ * - Readable cards: "{author} at Dec 21, 14:20:", disk-streamed quoted
+ *   screenshot, comment text, tags, and registered-only "Input: N; output: M"
+ *   with human-readable label tooltips
+ * - Actions: Jump, Edit, Delete (plus optional live refresh for Open edits
+ *   and "Retake & Save Copy" to save a fresh comment of the same component)
  */
 
 import $ from 'jquery';
@@ -35,12 +39,16 @@ const ICONS = {
     '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M2.146 2.854a.5.5 0 1 1 .708-.708L8 7.293l5.146-5.147a.5.5 0 0 1 .708.708L8.707 8l5.147 5.146a.5.5 0 0 1-.708.708L8 8.707l-5.146 5.147a.5.5 0 0 1-.708-.708L7.293 8z"/></svg>',
   edit:
     '<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M12.146.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1 0 .708l-10 10a.5.5 0 0 1-.168.11l-5 2a.5.5 0 0 1-.65-.65l2-5a.5.5 0 0 1 .11-.168zM11.207 2.5 13.5 4.793 14.793 3.5 12.5 1.207zm1.586 3L10.5 3.207 4 9.707V10h.5a.5.5 0 0 1 .5.5v.5h.5a.5.5 0 0 1 .5.5v.5h.293z"/></svg>',
-  check:
-    '<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M13.854 3.646a.5.5 0 0 1 0 .708l-7 7a.5.5 0 0 1-.708 0l-3.5-3.5a.5.5 0 1 1 .708-.708L6.5 10.293l6.646-6.647a.5.5 0 0 1 .708 0"/></svg>',
+  camera:
+    '<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M10.5 8.5a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0"/><path d="M2 4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-1.172a2 2 0 0 1-1.414-.586l-.828-.828A2 2 0 0 0 9.172 2H6.828a2 2 0 0 0-1.414.586l-.828.828A2 2 0 0 1 3.172 4zm.5 2a.5.5 0 1 1 0-1 .5.5 0 0 1 0 1m9 2.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 0 1 7 0"/></svg>',
   trash:
     '<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><path d="M5.5 5.5A.5.5 0 0 1 6 6v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m2.5 0a.5.5 0 0 1 .5.5v6a.5.5 0 0 1-1 0V6a.5.5 0 0 1 .5-.5m3 .5a.5.5 0 0 0-1 0v6a.5.5 0 0 0 1 0z"/><path d="M14.5 3a1 1 0 0 1-1 1H13v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4h-.5a1 1 0 0 1-1-1V2a1 1 0 0 1 1-1H6a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1h3.5a1 1 0 0 1 1 1zM4.118 4 4 4.059V13a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V4.059L11.882 4zM2.5 3h11V2h-11z"/></svg>',
   jump:
     '<svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M8.636 3.5a.5.5 0 0 0-.5-.5H1.5A1.5 1.5 0 0 0 0 4.5v10A1.5 1.5 0 0 0 1.5 16h10a1.5 1.5 0 0 0 1.5-1.5V7.864a.5.5 0 0 0-1 0V14.5a.5.5 0 0 1-.5.5h-10a.5.5 0 0 1-.5-.5v-10a.5.5 0 0 1 .5-.5h6.636a.5.5 0 0 0 .5-.5"/><path fill-rule="evenodd" d="M16 .5a.5.5 0 0 0-.5-.5h-5a.5.5 0 0 0 0 1h3.793L6.146 9.146a.5.5 0 1 0 .708.708L15 1.707V5.5a.5.5 0 0 0 1 0z"/></svg>',
+  open:
+    '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="8" r="2.7" fill="currentColor"/></svg>',
+  archived:
+    '<svg viewBox="0 0 16 16" width="14" height="14" fill="currentColor" aria-hidden="true"><path d="M0 2a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1v7.5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 1 12.5V5a1 1 0 0 1-1-1zm2 3v7.5A1.5 1.5 0 0 0 3.5 14h9a1.5 1.5 0 0 0 1.5-1.5V5zm13-3H1v2h14zM5 7.5a.5.5 0 0 1 .5-.5h5a.5.5 0 0 1 0 1h-5a.5.5 0 0 1-.5-.5"/></svg>',
 };
 
 function escapeHtml(str) {
@@ -105,7 +113,6 @@ function locateTextQuoteRange(container, textQuote) {
   }
   if (!joined) return null;
 
-  // Try exact match first, then normalized whitespace match
   let matchIdx = -1;
   if (textQuote.prefix) {
     const withPrefix = textQuote.prefix + target;
@@ -188,7 +195,6 @@ function extractCoveredShinyElements(target) {
 
   const recordInput = (inputEl, containerEl) => {
     if (!inputEl || inputEl.closest('.shidashi-comment-ui')) return;
-    // The hidden <input> inside slider/selectize has a visible .shiny-input-container
     const visibleHost =
       (containerEl && isElementVisible(containerEl)) || isElementVisible(inputEl);
     if (!visibleHost) return;
@@ -217,7 +223,6 @@ function extractCoveredShinyElements(target) {
     });
   };
 
-  // Inspect containers + bound inputs + shidashi tablists
   document
     .querySelectorAll('.shiny-input-container, .shiny-bound-input, .card-tabs [role="tablist"][id]')
     .forEach((el) => {
@@ -237,7 +242,6 @@ function extractCoveredShinyElements(target) {
       }
     });
 
-  // Inspect Shiny outputs (visible only)
   const outputSelector = [
     '.shiny-bound-output',
     '.shiny-plot-output',
@@ -256,7 +260,6 @@ function extractCoveredShinyElements(target) {
     if (!isElementVisible(el)) return;
     if (!targetCoversElement(target, el)) return;
 
-    // For .threejs-brain-canvas nested inside an .html-widget output, prefer the id-bearing output
     const domId = el.id || el.closest('[id].shiny-bound-output, [id].html-widget')?.id || '';
     const key = domId || buildCssSelector(el);
     if (outputsMap.has(key)) return;
@@ -293,7 +296,6 @@ function extractCoveredShinyElements(target) {
     });
   });
 
-  // Collect all password input IDs on page so server redacts them in all-inputs snapshot
   const passwordInputIds = [];
   document.querySelectorAll('input[type="password"][id]').forEach((el) => {
     if (el.id) passwordInputIds.push(el.id);
@@ -350,6 +352,11 @@ export class ShidashiComments {
     };
     this._tags = [];
     this._comments = [];
+    this._screenshotUrlBase = null;
+    this._currentModuleId = null;
+    this._hasRegistry = false;
+    this._registeredInputs = {};
+    this._registeredOutputs = {};
 
     // Active interaction state
     this._pendingTarget = null; // cloned Range or Element
@@ -357,7 +364,8 @@ export class ShidashiComments {
     this._pickerActive = false;
     this._pickerHoverEl = null;
     this._panelOpen = false;
-    this._panelFilter = { search: '', status: 'all', tag: '' };
+    // Default filter is 'open' (tabs: Open | Archived | All)
+    this._panelFilter = { search: '', status: 'open', tag: '' };
     this._editingInPanelId = null;
     this._confirmDeleteId = null;
     this._selectionTimer = null;
@@ -371,6 +379,7 @@ export class ShidashiComments {
     this._overlayLayer = null;
     this._pickerOverlay = null;
     this._pickerBadge = null;
+    this._lightbox = null;
 
     // Bound event handlers (for clean unbind on disable)
     this._onMouseUp = (e) => this._scheduleSelectionCheck(e);
@@ -407,6 +416,28 @@ export class ShidashiComments {
 
   // ---------- Server message handlers ----------
 
+  _applyRegistryMetadata(params) {
+    if (typeof params.current_module_id === 'string' && params.current_module_id) {
+      this._currentModuleId = params.current_module_id;
+    } else if (!this._currentModuleId) {
+      try {
+        const mod = new URLSearchParams(window.location.search || '').get('module');
+        if (mod) this._currentModuleId = mod;
+      } catch (e) {
+        /* ignore */
+      }
+    }
+    if (typeof params.has_registry === 'boolean') {
+      this._hasRegistry = params.has_registry;
+    }
+    if (params.registered_inputs && typeof params.registered_inputs === 'object') {
+      this._registeredInputs = params.registered_inputs;
+    }
+    if (params.registered_outputs && typeof params.registered_outputs === 'object') {
+      this._registeredOutputs = params.registered_outputs;
+    }
+  }
+
   configure(params = {}) {
     const enable = params.enabled !== false;
     this._config = {
@@ -420,6 +451,11 @@ export class ShidashiComments {
       max_html_chars: Number(params.max_html_chars) || 20000,
       ignore_editable: params.ignore_editable !== false,
     };
+
+    if (typeof params.screenshot_url_base === 'string' && params.screenshot_url_base) {
+      this._screenshotUrlBase = params.screenshot_url_base;
+    }
+    this._applyRegistryMetadata(params);
 
     if (Array.isArray(params.tags)) {
       this._tags = this._dedupeTags(params.tags);
@@ -436,6 +472,10 @@ export class ShidashiComments {
   }
 
   sync(params = {}) {
+    this._applyRegistryMetadata(params);
+    if (typeof params.screenshot_url_base === 'string' && params.screenshot_url_base) {
+      this._screenshotUrlBase = params.screenshot_url_base;
+    }
     if (Array.isArray(params.tags)) {
       this._tags = this._dedupeTags(params.tags);
     }
@@ -468,6 +508,7 @@ export class ShidashiComments {
     this._exitPickerMode();
     this._hideFloatButton();
     this._closePopover();
+    this._closeLightbox();
     this._closePanel();
     this._unbindListeners();
     this._unmountUi();
@@ -566,11 +607,18 @@ export class ShidashiComments {
 
   _unmountUi() {
     this._clearCssHighlights();
-    [this._overlayLayer, this._floatBtn, this._popover, this._toolbar, this._panel, this._pickerOverlay, this._pickerBadge].forEach(
-      (el) => {
-        if (el && el.parentNode) el.parentNode.removeChild(el);
-      }
-    );
+    [
+      this._overlayLayer,
+      this._floatBtn,
+      this._popover,
+      this._toolbar,
+      this._panel,
+      this._pickerOverlay,
+      this._pickerBadge,
+      this._lightbox,
+    ].forEach((el) => {
+      if (el && el.parentNode) el.parentNode.removeChild(el);
+    });
     this._overlayLayer = null;
     this._floatBtn = null;
     this._popover = null;
@@ -578,6 +626,7 @@ export class ShidashiComments {
     this._panel = null;
     this._pickerOverlay = null;
     this._pickerBadge = null;
+    this._lightbox = null;
   }
 
   _bindListeners() {
@@ -618,9 +667,163 @@ export class ShidashiComments {
     if (!this._toolbar) return;
     const badge = this._toolbar.querySelector('.shidashi-comment-count-badge');
     if (!badge) return;
-    const openCount = this._comments.filter((c) => c.status !== 'resolved').length;
+    const openCount = this._comments.filter((c) => !c.archived).length;
     badge.textContent = String(openCount);
     badge.classList.toggle('is-empty', openCount === 0);
+  }
+
+  // ---------- Display Helpers (Header, Screenshot Quote, I/O Tooltip) ----------
+
+  _formatTime(iso) {
+    if (!iso) return '';
+    try {
+      const d = new Date(iso);
+      if (isNaN(d.getTime())) return String(iso);
+      return d.toLocaleString(undefined, {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      });
+    } catch (e) {
+      return String(iso);
+    }
+  }
+
+  _isSameModule(c) {
+    if (!c || !c.module_id || !this._currentModuleId) return true;
+    return c.module_id === this._currentModuleId;
+  }
+
+  _renderStatusIconHtml(c) {
+    if (c && c.archived) {
+      return `<span class="shidashi-comment-status-icon is-archived" title="Archived (previous session)" aria-label="Archived">${ICONS.archived}</span>`;
+    }
+    return `<span class="shidashi-comment-status-icon is-open" title="Open (current session)" aria-label="Open">${ICONS.open}</span>`;
+  }
+
+  _renderAuthorHeaderHtml(c) {
+    const author = escapeHtml(c.author || 'unknown');
+    const when = escapeHtml(this._formatTime(c.created_at || c.updated_at));
+    const modName = c.module_label || c.module_id || '';
+    const modPart = modName
+      ? ` in <span class="shidashi-comment-module">${escapeHtml(modName)}</span>`
+      : '';
+    const edited = c.updated_at && c.created_at && c.updated_at !== c.created_at;
+    return `<span class="shidashi-comment-author-line"><strong>${author}</strong>${when ? ` at ${when}` : ''}${modPart}:${edited ? ' <span class="shidashi-comment-edited">(edited)</span>' : ''}</span>${this._renderStatusIconHtml(c)}`;
+  }
+
+  _screenshotUrlFor(c) {
+    if (!c || !c.has_screenshot || !this._screenshotUrlBase) return null;
+    const sep = this._screenshotUrlBase.includes('?') ? '&' : '?';
+    const v = encodeURIComponent(c.updated_at || c.created_at || '');
+    return `${this._screenshotUrlBase}${sep}id=${encodeURIComponent(c.id)}&v=${v}`;
+  }
+
+  _renderQuoteHtml(c) {
+    const shotUrl = this._screenshotUrlFor(c);
+    if (shotUrl) {
+      return `<blockquote class="shidashi-comment-quote shidashi-comment-quote--img"><img class="shidashi-comment-shot-img" src="${escapeHtml(shotUrl)}" alt="Captured UI screenshot" title="Click to inspect full screenshot" loading="lazy"></blockquote>`;
+    }
+    if (c && c.selection_preview) {
+      return `<blockquote class="shidashi-comment-quote">${escapeHtml(c.selection_preview)}</blockquote>`;
+    }
+    return '';
+  }
+
+  _bindScreenshotZoom(rootEl) {
+    if (!rootEl) return;
+    rootEl.querySelectorAll('.shidashi-comment-shot-img').forEach((img) => {
+      img.addEventListener('click', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        this._openLightbox(img.src);
+      });
+    });
+  }
+
+  _openLightbox(src) {
+    this._closeLightbox();
+    if (!src) return;
+    const lb = document.createElement('div');
+    lb.className = 'shidashi-comment-ui shidashi-comment-lightbox';
+    lb.innerHTML = `
+      <div class="shidashi-comment-lightbox-inner">
+        <button type="button" class="shidashi-comment-lightbox-close" title="Close (Esc)">${ICONS.close}</button>
+        <img src="${escapeHtml(src)}" alt="Full captured UI screenshot">
+      </div>
+    `;
+    lb.addEventListener('click', (e) => {
+      if (e.target === lb || e.target.closest('.shidashi-comment-lightbox-close')) {
+        this._closeLightbox();
+      }
+    });
+    document.body.appendChild(lb);
+    this._lightbox = lb;
+  }
+
+  _closeLightbox() {
+    if (this._lightbox && this._lightbox.parentNode) {
+      this._lightbox.parentNode.removeChild(this._lightbox);
+    }
+    this._lightbox = null;
+  }
+
+  _resolveCoveredLabelsFromDom(covered) {
+    const inLabels = [];
+    const outLabels = [];
+    const seenIn = new Set();
+    const seenOut = new Set();
+
+    for (const item of covered.inputs || []) {
+      const domId = item.dom_id || '';
+      if (this._hasRegistry) {
+        if (!domId || !Object.prototype.hasOwnProperty.call(this._registeredInputs, domId)) {
+          continue;
+        }
+        if (seenIn.has(domId)) continue;
+        seenIn.add(domId);
+        const lbl = (item.label || '').trim() || this._registeredInputs[domId] || domId;
+        inLabels.push(lbl);
+      } else {
+        const key = domId || item.css_selector || '';
+        if (!key || seenIn.has(key)) continue;
+        seenIn.add(key);
+        inLabels.push((item.label || '').trim() || domId || key);
+      }
+    }
+
+    for (const item of covered.outputs || []) {
+      const domId = item.dom_id || '';
+      if (this._hasRegistry) {
+        if (!domId || !Object.prototype.hasOwnProperty.call(this._registeredOutputs, domId)) {
+          continue;
+        }
+        if (seenOut.has(domId)) continue;
+        seenOut.add(domId);
+        const lbl = this._registeredOutputs[domId] || (item.label || '').trim() || domId;
+        outLabels.push(lbl);
+      } else {
+        const key = domId || item.css_selector || '';
+        if (!key || seenOut.has(key)) continue;
+        seenOut.add(key);
+        outLabels.push((item.label || '').trim() || domId || key);
+      }
+    }
+
+    return { inputLabels: inLabels, outputLabels: outLabels };
+  }
+
+  _renderIoSummaryHtml(inputLabels, outputLabels) {
+    const inList = Array.isArray(inputLabels) ? inputLabels.filter(Boolean) : [];
+    const outList = Array.isArray(outputLabels) ? outputLabels.filter(Boolean) : [];
+    const inTip = inList.length
+      ? `Registered inputs:\n${inList.map((l) => `• ${l}`).join('\n')}`
+      : 'No registered inputs covered';
+    const outTip = outList.length
+      ? `Registered outputs:\n${outList.map((l) => `• ${l}`).join('\n')}`
+      : 'No registered outputs covered';
+    return `<div class="shidashi-comment-io-summary"><span class="shidashi-comment-io-item${inList.length ? ' has-items' : ''}" title="${escapeHtml(inTip)}">Input: <code>${inList.length}</code></span>; <span class="shidashi-comment-io-item${outList.length ? ' has-items' : ''}" title="${escapeHtml(outTip)}">output: <code>${outList.length}</code></span></div>`;
   }
 
   // ---------- Selection detection ----------
@@ -654,7 +857,6 @@ export class ShidashiComments {
 
   _checkSelection() {
     if (!this._enabled || this._pickerActive) return;
-    // Don't disturb an active composer popover
     if (this._popover) return;
 
     const sel = window.getSelection();
@@ -717,7 +919,10 @@ export class ShidashiComments {
   _handleKeyDown(e) {
     if (!this._enabled) return;
     if (e.key === 'Escape') {
-      if (this._pickerActive) {
+      if (this._lightbox) {
+        e.preventDefault();
+        this._closeLightbox();
+      } else if (this._pickerActive) {
         e.preventDefault();
         this._exitPickerMode();
       } else if (this._popover) {
@@ -739,7 +944,6 @@ export class ShidashiComments {
 
   _handleDocumentMouseDown(e) {
     if (this._popover && !this._popover.contains(e.target)) {
-      // Allow clicking toolbar buttons without interfering
       if (!e.target.closest('.shidashi-comment-ui')) {
         this._closePopover();
       }
@@ -818,23 +1022,28 @@ export class ShidashiComments {
     if (!el) return '';
     if (el.classList.contains('threejs-brain-canvas') || el.querySelector('.threejs-brain-canvas')) {
       const id = el.id || el.closest('[id]')?.id || '';
-      return id ? `threeBrain: ${id}` : 'threeBrain canvas';
+      if (id && this._registeredOutputs[id]) return this._registeredOutputs[id];
+      return '3D Brain Viewer';
     }
     if (el.classList.contains('shiny-bound-output')) {
-      return el.id ? `output: ${el.id}` : 'shiny output';
+      if (el.id && this._registeredOutputs[el.id]) return this._registeredOutputs[el.id];
+      return 'Shiny Output';
     }
     if (el.classList.contains('shiny-input-container')) {
+      const lbl = el.querySelector('label.control-label, label.form-label, label')?.textContent?.trim();
+      if (lbl) return lbl.slice(0, 48);
       const inp = el.querySelector('.shiny-bound-input[id], [id]');
-      return inp?.id ? `input: ${inp.id}` : 'shiny input';
+      if (inp?.id && this._registeredInputs[inp.id]) return this._registeredInputs[inp.id];
+      return 'Shiny Input';
     }
     if (el.tagName === 'TABLE' || el.classList.contains('dataTables_wrapper')) {
-      return el.id ? `table: ${el.id}` : 'table';
+      return 'Table';
     }
     if (el.classList.contains('card')) {
       const t = el.getAttribute('data-title') || el.querySelector('.card-title')?.textContent?.trim();
-      return t ? `card: ${t.slice(0, 32)}` : 'card';
+      return t ? `Card: ${t.slice(0, 32)}` : 'Card';
     }
-    return el.id ? `${el.tagName.toLowerCase()}#${el.id}` : el.tagName.toLowerCase();
+    return el.tagName.toLowerCase();
   }
 
   _handlePickerMove(e) {
@@ -885,28 +1094,27 @@ export class ShidashiComments {
     const mode = this._pendingMode || (target instanceof Range ? 'range' : 'element');
     const rect = target instanceof Range ? target.getBoundingClientRect() : getEffectiveRect(target);
     const covered = extractCoveredShinyElements(target);
+    const { inputLabels, outputLabels } = this._resolveCoveredLabelsFromDom(covered);
 
     let snippet = '';
     if (target instanceof Range) {
       snippet = target.toString().replace(/\s+/g, ' ').trim();
     } else {
-      snippet = this._pickerLabelFor(target) +
-        (target.innerText ? ': ' + target.innerText.replace(/\s+/g, ' ').trim() : '');
+      snippet = this._pickerLabelFor(target);
     }
     if (snippet.length > 140) snippet = snippet.slice(0, 140) + '...';
 
-    // Show temporary highlight while composing
     this._renderPendingHighlight(target);
 
     this._openComposerPopover({
       mode: 'create',
       anchorRect: rect,
+      summary: null,
       snippet,
-      coveredInputs: covered.inputs,
-      coveredOutputs: covered.outputs,
+      inputLabels,
+      outputLabels,
       initialComment: '',
       initialTags: [],
-      initialStatus: 'open',
       onSave: async ({ comment, tags }) => {
         await this._submitNewComment(target, mode, comment, tags);
       },
@@ -920,77 +1128,63 @@ export class ShidashiComments {
     if (startInEdit) {
       this._openComposerPopover({
         mode: 'edit',
-        commentId: summary.id,
+        summary,
         anchorRect,
-        snippet: summary.selection_preview || summary.anchor?.css_selector || summary.id,
-        coveredInputs: (summary.covered_input_ids || []).map((id) => ({ dom_id: id })),
-        coveredOutputs: (summary.covered_output_ids || []).map((id) => ({ dom_id: id })),
+        snippet: summary.selection_preview || '',
+        inputLabels: summary.covered_input_labels || [],
+        outputLabels: summary.covered_output_labels || [],
         initialComment: summary.comment || '',
         initialTags: Array.isArray(summary.tags) ? [...summary.tags] : [],
-        initialStatus: summary.status || 'open',
-        onSave: async ({ comment, tags, status }) => {
-          this._sendInput('@shidashi_comment_action@', {
-            action: 'update',
-            id: summary.id,
-            comment,
-            tags,
-            status,
-          });
+        onSave: async ({ comment, tags, refreshSnapshot }) => {
+          await this._submitUpdateComment(summary, comment, tags, refreshSnapshot);
+          this._closePopover();
+        },
+        onRetakeCopy: async ({ comment, tags }) => {
+          await this._submitRetakeCopy(summary, comment, tags);
           this._closePopover();
         },
       });
       return;
     }
 
-    // Inline view popover with Edit / Resolve / Delete actions
+    // Inline view popover (pin click) with Edit / Delete actions
     const pop = document.createElement('div');
     pop.className = 'shidashi-comment-ui shidashi-comment-popover';
 
     const tagBadges = (summary.tags || [])
       .map((t) => this._renderTagBadgeHtml(t))
       .join('');
-    const isResolved = summary.status === 'resolved';
-    const edited = summary.updated_at && summary.updated_at !== summary.created_at;
+    const quoteHtml = this._renderQuoteHtml(summary);
+    const ioHtml = this._renderIoSummaryHtml(
+      summary.covered_input_labels,
+      summary.covered_output_labels
+    );
 
     pop.innerHTML = `
       <div class="shidashi-comment-pop-header">
         <span class="shidashi-comment-pop-title">
           ${ICONS.comment}
-          <span>${isResolved ? 'Resolved Comment' : 'Comment'}</span>
+          ${this._renderAuthorHeaderHtml(summary)}
         </span>
         <button type="button" class="shidashi-comment-icon-btn" data-action="close" title="Close">${ICONS.close}</button>
       </div>
       <div class="shidashi-comment-pop-body">
-        ${summary.selection_preview ? `<div class="shidashi-comment-quote">${escapeHtml(summary.selection_preview)}</div>` : ''}
+        ${quoteHtml}
         <div class="shidashi-comment-view-text">${escapeHtml(summary.comment || '')}</div>
         ${tagBadges ? `<div class="shidashi-comment-tags-row">${tagBadges}</div>` : ''}
-        <div class="shidashi-comment-meta-line">
-          <span>${escapeHtml(this._formatTime(summary.updated_at || summary.created_at))}${edited ? ' (edited)' : ''}</span>
-          <span><code>${escapeHtml(summary.id)}</code></span>
-        </div>
+        ${ioHtml}
       </div>
       <div class="shidashi-comment-pop-footer">
         <button type="button" class="shidashi-comment-btn shidashi-comment-btn--ghost" data-action="edit">${ICONS.edit} Edit</button>
-        <button type="button" class="shidashi-comment-btn shidashi-comment-btn--ghost" data-action="toggle-status">
-          ${ICONS.check} ${isResolved ? 'Reopen' : 'Resolve'}
-        </button>
         <button type="button" class="shidashi-comment-btn shidashi-comment-btn--danger" data-action="delete">${ICONS.trash} Delete</button>
       </div>
     `;
 
+    this._bindScreenshotZoom(pop);
+
     pop.querySelector('[data-action="close"]').addEventListener('click', () => this._closePopover());
     pop.querySelector('[data-action="edit"]').addEventListener('click', () => {
       this._openViewOrEditPopover(summary, anchorRect, true);
-    });
-    pop.querySelector('[data-action="toggle-status"]').addEventListener('click', () => {
-      this._sendInput('@shidashi_comment_action@', {
-        action: 'update',
-        id: summary.id,
-        comment: summary.comment,
-        tags: summary.tags || [],
-        status: isResolved ? 'open' : 'resolved',
-      });
-      this._closePopover();
     });
     pop.querySelector('[data-action="delete"]').addEventListener('click', (e) => {
       const btn = e.currentTarget;
@@ -1013,101 +1207,139 @@ export class ShidashiComments {
 
   _openComposerPopover({
     mode,
+    summary,
     anchorRect,
     snippet,
-    coveredInputs,
-    coveredOutputs,
+    inputLabels,
+    outputLabels,
     initialComment,
     initialTags,
-    initialStatus,
     onSave,
+    onRetakeCopy,
   }) {
     this._closePopover();
 
     const pop = document.createElement('div');
     pop.className = 'shidashi-comment-ui shidashi-comment-popover';
 
-    const coveredPills = [
-      ...(coveredInputs || []).map(
-        (x) => `<span class="shidashi-comment-el-pill is-input" title="Covered Shiny input">in: ${escapeHtml(x.dom_id || x.css_selector)}</span>`
-      ),
-      ...(coveredOutputs || []).map(
-        (x) => `<span class="shidashi-comment-el-pill is-output" title="Covered Shiny output">out: ${escapeHtml(x.dom_id || x.css_selector)}</span>`
-      ),
-    ].join('');
+    const isEdit = mode === 'edit';
+    const isArchived = isEdit && !!summary?.archived;
+    const sameModule = isEdit ? this._isSameModule(summary) : true;
+    const canRetake = isEdit && sameModule ? !!this._locateCommentAnchor(summary) : false;
+    const modLabel = summary?.module_label || summary?.module_id || 'another module';
+
+    const quoteHtml = isEdit
+      ? this._renderQuoteHtml(summary)
+      : snippet
+        ? `<blockquote class="shidashi-comment-quote">${escapeHtml(snippet)}</blockquote>`
+        : '';
+    const ioHtml = this._renderIoSummaryHtml(inputLabels, outputLabels);
+
+    const editOptionsHtml = isEdit
+      ? !sameModule
+        ? `<div class="shidashi-comment-status-row"><span class="shidashi-comment-snapshot-note">Created in ${escapeHtml(modLabel)} — editing updates comment &amp; tags only</span></div>`
+        : isArchived
+          ? `<div class="shidashi-comment-status-row"><span class="shidashi-comment-snapshot-note">Archived — editing updates comment &amp; tags only</span></div>`
+          : `<div class="shidashi-comment-status-row">
+              <label class="shidashi-comment-status-label" title="${canRetake ? 'Re-capture live screenshot, figures, tables & inputs on save' : 'Original element is not currently visible'}">
+                <input type="checkbox" class="shidashi-comment-refresh-chk"${canRetake ? '' : ' disabled'}>
+                <span>Refresh screenshot &amp; inputs</span>
+              </label>
+            </div>`
+      : '';
+
+    const retakeCopyBtnHtml = isEdit && sameModule && onRetakeCopy
+      ? `<button type="button" class="shidashi-comment-btn shidashi-comment-btn--ghost" data-action="retake-copy"${canRetake ? '' : ' disabled'} title="${canRetake ? 'Retake screenshot & inputs of this component and save as a new Open comment' : 'Component is not currently visible on the page'}">${ICONS.camera} Retake &amp; Save Copy</button>`
+      : '';
 
     pop.innerHTML = `
       <div class="shidashi-comment-pop-header">
         <span class="shidashi-comment-pop-title">
           ${ICONS.comment}
-          <span>${mode === 'edit' ? 'Edit Comment' : 'Add Comment'}</span>
+          ${isEdit && summary ? this._renderAuthorHeaderHtml(summary) : '<span>Add Comment</span>'}
         </span>
         <button type="button" class="shidashi-comment-icon-btn" data-action="close" title="Cancel (Esc)">${ICONS.close}</button>
       </div>
       <div class="shidashi-comment-pop-body">
-        ${snippet ? `<div class="shidashi-comment-quote">${escapeHtml(snippet)}</div>` : ''}
-        ${coveredPills ? `<div class="shidashi-comment-el-pills">${coveredPills}</div>` : ''}
+        ${quoteHtml}
+        ${ioHtml}
         <textarea class="shidashi-comment-textarea" rows="3" placeholder="Enter your comment... (Ctrl/⌘+Enter to save)"></textarea>
         <div class="shidashi-comment-tag-editor"></div>
-        ${
-          mode === 'edit'
-            ? `<div class="shidashi-comment-status-row">
-                <label class="shidashi-comment-status-label">
-                  <input type="checkbox" class="shidashi-comment-resolved-chk" ${initialStatus === 'resolved' ? 'checked' : ''}>
-                  <span>Resolved</span>
-                </label>
-                <span class="shidashi-comment-snapshot-note">Original UI snapshot &amp; inputs preserved</span>
-              </div>`
-            : ''
-        }
+        ${editOptionsHtml}
       </div>
       <div class="shidashi-comment-pop-footer">
         <span class="shidashi-comment-status-msg"></span>
+        ${retakeCopyBtnHtml}
         <button type="button" class="shidashi-comment-btn shidashi-comment-btn--ghost" data-action="cancel">Cancel</button>
         <button type="button" class="shidashi-comment-btn shidashi-comment-btn--primary" data-action="save">
-          ${mode === 'edit' ? 'Save Changes' : 'Save Comment'}
+          ${isEdit ? 'Save' : 'Save Comment'}
         </button>
       </div>
     `;
 
+    this._bindScreenshotZoom(pop);
+
     const textarea = pop.querySelector('.shidashi-comment-textarea');
     textarea.value = initialComment || '';
 
-    const tagEditor = this._mountTagEditor(
-      pop.querySelector('.shidashi-comment-tag-editor'),
-      initialTags || []
-    );
+    const tagEditorEl = pop.querySelector('.shidashi-comment-tag-editor');
+    const tagEditor = tagEditorEl
+      ? this._mountTagEditor(tagEditorEl, initialTags || [])
+      : null;
 
     const saveBtn = pop.querySelector('[data-action="save"]');
+    const retakeBtn = pop.querySelector('[data-action="retake-copy"]');
     const statusMsg = pop.querySelector('.shidashi-comment-status-msg');
-    const resolvedChk = pop.querySelector('.shidashi-comment-resolved-chk');
+    const refreshChk = pop.querySelector('.shidashi-comment-refresh-chk');
 
     const updateSaveEnabled = () => {
-      saveBtn.disabled = !textarea.value.trim();
+      const empty = !textarea.value.trim();
+      saveBtn.disabled = empty;
+      if (retakeBtn && canRetake) {
+        retakeBtn.disabled = empty;
+      }
     };
     textarea.addEventListener('input', updateSaveEnabled);
     updateSaveEnabled();
 
-    let saving = false;
+    let busy = false;
+    const setBusy = (isBusy, msg = '') => {
+      busy = isBusy;
+      saveBtn.disabled = isBusy || !textarea.value.trim();
+      if (retakeBtn) retakeBtn.disabled = isBusy || !canRetake || !textarea.value.trim();
+      statusMsg.textContent = msg;
+    };
+
     const doSave = async () => {
-      if (saving) return;
+      if (busy) return;
       const comment = textarea.value.trim();
       if (!comment) return;
-      // Commit any half-typed tag in the tag input before saving
-      tagEditor.commitPendingInput();
-      const tags = tagEditor.getTags();
-      const status = resolvedChk ? (resolvedChk.checked ? 'resolved' : 'open') : 'open';
+      if (tagEditor) tagEditor.commitPendingInput();
+      const tags = tagEditor ? tagEditor.getTags() : null;
+      const refreshSnapshot = !!(sameModule && refreshChk && !refreshChk.disabled && refreshChk.checked);
 
-      saving = true;
-      saveBtn.disabled = true;
-      statusMsg.textContent = mode === 'edit' ? 'Saving...' : 'Capturing & saving...';
+      setBusy(true, isEdit && !refreshSnapshot ? 'Saving...' : 'Capturing & saving...');
       try {
-        await onSave({ comment, tags, status });
+        await onSave({ comment, tags, refreshSnapshot });
       } catch (err) {
         console.error('[shidashi comments] save failed:', err);
-        statusMsg.textContent = 'Failed to save comment.';
-        saving = false;
-        saveBtn.disabled = false;
+        setBusy(false, 'Failed to save comment.');
+      }
+    };
+
+    const doRetakeCopy = async () => {
+      if (busy || !onRetakeCopy || !canRetake || !sameModule) return;
+      const comment = textarea.value.trim();
+      if (!comment) return;
+      if (tagEditor) tagEditor.commitPendingInput();
+      const tags = tagEditor ? tagEditor.getTags() : [];
+
+      setBusy(true, 'Retaking & saving copy...');
+      try {
+        await onRetakeCopy({ comment, tags });
+      } catch (err) {
+        console.error('[shidashi comments] retake copy failed:', err);
+        setBusy(false, 'Failed to retake copy.');
       }
     };
 
@@ -1121,6 +1353,7 @@ export class ShidashiComments {
     pop.querySelector('[data-action="close"]').addEventListener('click', () => this._closePopover());
     pop.querySelector('[data-action="cancel"]').addEventListener('click', () => this._closePopover());
     saveBtn.addEventListener('click', doSave);
+    if (retakeBtn) retakeBtn.addEventListener('click', doRetakeCopy);
 
     document.body.appendChild(pop);
     this._popover = pop;
@@ -1129,8 +1362,8 @@ export class ShidashiComments {
   }
 
   _positionPopover(pop, rect) {
-    const pw = pop.offsetWidth || 360;
-    const ph = pop.offsetHeight || 240;
+    const pw = pop.offsetWidth || 380;
+    const ph = pop.offsetHeight || 260;
     const margin = 12;
 
     let left = rect.left;
@@ -1286,9 +1519,9 @@ export class ShidashiComments {
     };
   }
 
-  // ---------- Capture & Submit New Comment ----------
+  // ---------- Capture & Submit Helpers ----------
 
-  async _submitNewComment(target, mode, comment, tags) {
+  async _captureTargetPayload(target, mode) {
     const anchorEl =
       target instanceof Range
         ? target.commonAncestorContainer.nodeType === Node.ELEMENT_NODE
@@ -1310,7 +1543,7 @@ export class ShidashiComments {
     // 2. Covered Shiny inputs & outputs
     const shinyElements = extractCoveredShinyElements(target);
 
-    // 3. Batch-capture visible canvases ONCE (handles threeBrain WebGPU & WebGL2!)
+    // 3. Batch-capture visible canvases ONCE (handles threeBrain WebGPU & WebGL2)
     const canvasScope =
       anchorEl?.closest('.threejs-brain-canvas, .card, .shiny-bound-output') ||
       anchorEl ||
@@ -1351,19 +1584,7 @@ export class ShidashiComments {
 
     const uiContext = extractUiContext(anchorEl);
 
-    // Clear browser text selection & close composer
-    try {
-      window.getSelection()?.removeAllRanges();
-    } catch (e) {
-      /* ignore */
-    }
-    this._closePopover();
-
-    this._sendInput('@shidashi_comment_action@', {
-      action: 'add',
-      comment,
-      tags,
-      status: 'open',
+    return {
       selection: {
         mode,
         text: content.text,
@@ -1383,6 +1604,83 @@ export class ShidashiComments {
       password_input_ids: shinyElements.password_input_ids,
       ui_context: uiContext,
       capture_notes: captureNotes,
+    };
+  }
+
+  async _submitNewComment(target, mode, comment, tags) {
+    const captured = await this._captureTargetPayload(target, mode);
+
+    try {
+      window.getSelection()?.removeAllRanges();
+    } catch (e) {
+      /* ignore */
+    }
+    this._closePopover();
+
+    this._sendInput('@shidashi_comment_action@', {
+      action: 'add',
+      comment,
+      tags,
+      ...captured,
+    });
+  }
+
+  async _submitUpdateComment(summary, comment, tags, refreshSnapshot = false) {
+    const sameModule = this._isSameModule(summary);
+    const canRefresh = sameModule && !summary.archived && !!refreshSnapshot;
+    if (canRefresh) {
+      const located = this._locateCommentAnchor(summary);
+      if (located) {
+        const target = located.kind === 'range' ? located.range : located.el;
+        const mode = located.kind === 'range' ? 'range' : 'element';
+        const captured = await this._captureTargetPayload(target, mode);
+        this._sendInput('@shidashi_comment_action@', {
+          action: 'update',
+          id: summary.id,
+          comment,
+          tags,
+          refresh_snapshot: true,
+          ...captured,
+        });
+        return;
+      }
+    }
+
+    const msg = {
+      action: 'update',
+      id: summary.id,
+      comment,
+      refresh_snapshot: false,
+    };
+    if (Array.isArray(tags)) {
+      msg.tags = tags;
+    }
+    this._sendInput('@shidashi_comment_action@', msg);
+  }
+
+  async _submitRetakeCopy(summary, comment, tags) {
+    const located = this._locateCommentAnchor(summary);
+    if (!located) {
+      if (this._app && typeof this._app.createNotification === 'function') {
+        this._app.createNotification({
+          title: 'Cannot retake screenshot',
+          body: 'The original UI component is not currently visible on the page.',
+          autohide: true,
+          delay: 3000,
+          class: 'bg-warning',
+        });
+      }
+      throw new Error('Anchor element is not visible');
+    }
+    const target = located.kind === 'range' ? located.range : located.el;
+    const mode = located.kind === 'range' ? 'range' : 'element';
+    const captured = await this._captureTargetPayload(target, mode);
+
+    this._sendInput('@shidashi_comment_action@', {
+      action: 'add',
+      comment,
+      tags,
+      ...captured,
     });
   }
 
@@ -1434,7 +1732,7 @@ export class ShidashiComments {
   }
 
   _locateCommentAnchor(summary) {
-    const anchor = summary.anchor || {};
+    const anchor = summary?.anchor || {};
     let el = null;
     if (anchor.css_selector) {
       try {
@@ -1469,7 +1767,6 @@ export class ShidashiComments {
 
   _renderHighlights() {
     if (!this._overlayLayer) return;
-    // Remove previous saved highlights/pins (keep any pending highlight)
     this._overlayLayer
       .querySelectorAll('.shidashi-comment-hl-box:not(.is-pending), .shidashi-comment-pin')
       .forEach((el) => el.remove());
@@ -1478,8 +1775,9 @@ export class ShidashiComments {
     const useHighlightApi =
       !!(window.CSS && window.CSS.highlights && typeof window.Highlight === 'function');
 
+    // Show page highlights & pins for Open comments in the current module
     for (const summary of this._comments) {
-      if (summary.status === 'resolved') continue;
+      if (summary.archived || !this._isSameModule(summary)) continue;
       const located = this._locateCommentAnchor(summary);
       if (!located) continue;
 
@@ -1502,11 +1800,10 @@ export class ShidashiComments {
         }
       }
 
-      // Clickable pin at top-right of the located highlight to view/edit inline
       const pin = document.createElement('button');
       pin.type = 'button';
       pin.className = 'shidashi-comment-pin';
-      pin.title = `${summary.comment || 'View comment'} (click to view or edit)`;
+      pin.title = `${summary.author || 'unknown'}: ${summary.comment || 'View comment'} (click to view or edit)`;
       pin.innerHTML = ICONS.comment;
       pin.style.left = `${Math.max(4, located.rect.right + window.scrollX - 10)}px`;
       pin.style.top = `${Math.max(4, located.rect.top + window.scrollY - 10)}px`;
@@ -1536,12 +1833,33 @@ export class ShidashiComments {
   }
 
   _jumpToComment(summary) {
+    if (!this._isSameModule(summary) && summary.module_id) {
+      const dash = this._app && typeof this._app._dashboardApp === 'function'
+        ? this._app._dashboardApp()
+        : null;
+      if (dash && typeof dash.switchModule === 'function') {
+        dash.switchModule(summary.module_id, true);
+        return;
+      }
+      if (window.parent && window.parent !== window) {
+        try {
+          window.parent.postMessage(
+            { type: 'shidashi.switch_module', module_id: summary.module_id, auto_new: true },
+            window.location.origin
+          );
+          return;
+        } catch (e) {
+          /* ignore */
+        }
+      }
+    }
+
     const located = this._locateCommentAnchor(summary);
     if (!located) {
       if (this._app && typeof this._app.createNotification === 'function') {
         this._app.createNotification({
           title: 'Element not currently visible',
-          body: `Selector <code>${escapeHtml(summary.anchor?.css_selector || '')}</code> is hidden or not in the current view.`,
+          body: 'The anchored component is hidden or not in the current view.',
           autohide: true,
           delay: 3000,
           class: 'bg-warning',
@@ -1593,30 +1911,10 @@ export class ShidashiComments {
     }
   }
 
-  _formatTime(iso) {
-    if (!iso) return '';
-    try {
-      const d = new Date(iso);
-      if (isNaN(d.getTime())) return String(iso);
-      return d.toLocaleString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-      });
-    } catch (e) {
-      return String(iso);
-    }
-  }
-
-  _renderPanel() {
-    if (!this._panel) return;
-    const openCount = this._comments.filter((c) => c.status !== 'resolved').length;
-    const resolvedCount = this._comments.length - openCount;
-
-    const filtered = this._comments.filter((c) => {
-      if (this._panelFilter.status === 'open' && c.status === 'resolved') return false;
-      if (this._panelFilter.status === 'resolved' && c.status !== 'resolved') return false;
+  _filterComments() {
+    return this._comments.filter((c) => {
+      if (this._panelFilter.status === 'open' && c.archived) return false;
+      if (this._panelFilter.status === 'archived' && !c.archived) return false;
       if (
         this._panelFilter.tag &&
         !(c.tags || []).some((t) => t.toLowerCase() === this._panelFilter.tag.toLowerCase())
@@ -1626,12 +1924,14 @@ export class ShidashiComments {
       if (this._panelFilter.search) {
         const q = this._panelFilter.search.toLowerCase();
         const hay = [
+          c.author,
+          c.module_label,
+          c.module_id,
           c.comment,
           c.selection_preview,
-          c.id,
           ...(c.tags || []),
-          ...(c.covered_input_ids || []),
-          ...(c.covered_output_ids || []),
+          ...(c.covered_input_labels || []),
+          ...(c.covered_output_labels || []),
         ]
           .join(' ')
           .toLowerCase();
@@ -1639,6 +1939,13 @@ export class ShidashiComments {
       }
       return true;
     });
+  }
+
+  _renderPanel() {
+    if (!this._panel) return;
+    const openCount = this._comments.filter((c) => !c.archived).length;
+    const archivedCount = this._comments.length - openCount;
+    const filtered = this._filterComments();
 
     const tagFilterButtons = this._tags
       .map((t) => {
@@ -1653,16 +1960,16 @@ export class ShidashiComments {
         <div class="shidashi-comments-panel-title">
           ${ICONS.comment}
           <span>Comments</span>
-          <span class="shidashi-comments-panel-counts">${openCount} open${resolvedCount ? ` · ${resolvedCount} resolved` : ''}</span>
+          <span class="shidashi-comments-panel-counts">${openCount} open${archivedCount ? ` · ${archivedCount} archived` : ''}</span>
         </div>
         <button type="button" class="shidashi-comment-icon-btn" data-action="close-panel" title="Close">${ICONS.close}</button>
       </div>
       <div class="shidashi-comments-panel-filters">
-        <input type="search" class="shidashi-comment-search" placeholder="Search comments, tags, IDs..." value="${escapeHtml(this._panelFilter.search)}">
+        <input type="search" class="shidashi-comment-search" placeholder="Search comments, authors, tags..." value="${escapeHtml(this._panelFilter.search)}">
         <div class="shidashi-comment-status-tabs">
-          <button type="button" class="shidashi-comment-status-tab${this._panelFilter.status === 'all' ? ' active' : ''}" data-status="all">All (${this._comments.length})</button>
           <button type="button" class="shidashi-comment-status-tab${this._panelFilter.status === 'open' ? ' active' : ''}" data-status="open">Open (${openCount})</button>
-          <button type="button" class="shidashi-comment-status-tab${this._panelFilter.status === 'resolved' ? ' active' : ''}" data-status="resolved">Resolved (${resolvedCount})</button>
+          <button type="button" class="shidashi-comment-status-tab${this._panelFilter.status === 'archived' ? ' active' : ''}" data-status="archived">Archived (${archivedCount})</button>
+          <button type="button" class="shidashi-comment-status-tab${this._panelFilter.status === 'all' ? ' active' : ''}" data-status="all">All (${this._comments.length})</button>
         </div>
         ${tagFilterButtons ? `<div class="shidashi-comment-filter-tags">${tagFilterButtons}</div>` : ''}
       </div>
@@ -1700,47 +2007,24 @@ export class ShidashiComments {
 
   _renderPanelList(listEl, prefiltered = null) {
     if (!listEl) return;
-    const items =
-      prefiltered ||
-      this._comments.filter((c) => {
-        if (this._panelFilter.status === 'open' && c.status === 'resolved') return false;
-        if (this._panelFilter.status === 'resolved' && c.status !== 'resolved') return false;
-        if (
-          this._panelFilter.tag &&
-          !(c.tags || []).some((t) => t.toLowerCase() === this._panelFilter.tag.toLowerCase())
-        ) {
-          return false;
-        }
-        if (this._panelFilter.search) {
-          const q = this._panelFilter.search.toLowerCase();
-          const hay = [
-            c.comment,
-            c.selection_preview,
-            c.id,
-            ...(c.tags || []),
-            ...(c.covered_input_ids || []),
-            ...(c.covered_output_ids || []),
-          ]
-            .join(' ')
-            .toLowerCase();
-          if (!hay.includes(q)) return false;
-        }
-        return true;
-      });
+    const items = prefiltered || this._filterComments();
 
     if (!items.length) {
-      listEl.innerHTML = `<div class="shidashi-comments-empty">
-        ${this._comments.length === 0
-          ? 'No comments yet. Select any text on the page or use the element picker to add a comment.'
-          : 'No comments match the current filter.'}
-      </div>`;
+      let emptyMsg = 'No comments match the current filter.';
+      if (this._comments.length === 0) {
+        emptyMsg =
+          'No comments for the current view state yet. Select any text on the page or use the element picker to add a comment.';
+      } else if (this._panelFilter.status === 'open') {
+        emptyMsg = 'No open comments in this session yet. Switch to Archived or All to view previous sessions.';
+      }
+      listEl.innerHTML = `<div class="shidashi-comments-empty">${emptyMsg}</div>`;
       return;
     }
 
     listEl.innerHTML = '';
     for (const c of items) {
       const card = document.createElement('div');
-      card.className = `shidashi-comment-card${c.status === 'resolved' ? ' is-resolved' : ''}`;
+      card.className = `shidashi-comment-card${c.archived ? ' is-archived' : ''}`;
       card.dataset.commentId = c.id;
 
       if (this._editingInPanelId === c.id) {
@@ -1753,42 +2037,40 @@ export class ShidashiComments {
   }
 
   _renderPanelCardView(card, c) {
-    const isResolved = c.status === 'resolved';
-    const edited = c.updated_at && c.updated_at !== c.created_at;
+    const sameModule = this._isSameModule(c);
+    const modLabel = c.module_label || c.module_id || '';
     const tagBadges = (c.tags || []).map((t) => this._renderTagBadgeHtml(t)).join('');
-    const elPills = [
-      ...(c.covered_input_ids || []).map(
-        (id) => `<span class="shidashi-comment-el-pill is-input">in: ${escapeHtml(id)}</span>`
-      ),
-      ...(c.covered_output_ids || []).map(
-        (id) => `<span class="shidashi-comment-el-pill is-output">out: ${escapeHtml(id)}</span>`
-      ),
-    ].join('');
+    const quoteHtml = this._renderQuoteHtml(c);
+    const ioHtml = this._renderIoSummaryHtml(
+      c.covered_input_labels,
+      c.covered_output_labels
+    );
 
     const attachments = [];
-    if (c.has_screenshot) attachments.push('screenshot');
     if (c.figure_count > 0) attachments.push(`${c.figure_count} fig${c.figure_count > 1 ? 's' : ''}`);
     if (c.table_count > 0) attachments.push(`${c.table_count} table${c.table_count > 1 ? 's' : ''}`);
 
     card.innerHTML = `
       <div class="shidashi-comment-card-top">
-        <span class="shidashi-comment-card-id"><code>${escapeHtml(c.id)}</code></span>
-        <span class="shidashi-comment-card-time">${escapeHtml(this._formatTime(c.updated_at || c.created_at))}${edited ? ' (edited)' : ''}</span>
+        ${this._renderAuthorHeaderHtml(c)}
       </div>
-      ${c.selection_preview ? `<div class="shidashi-comment-quote">${escapeHtml(c.selection_preview)}</div>` : ''}
+      ${quoteHtml}
       <div class="shidashi-comment-card-text">${escapeHtml(c.comment || '')}</div>
       ${tagBadges ? `<div class="shidashi-comment-tags-row">${tagBadges}</div>` : ''}
-      ${elPills ? `<div class="shidashi-comment-el-pills">${elPills}</div>` : ''}
-      ${attachments.length ? `<div class="shidashi-comment-attachments">Saved: ${escapeHtml(attachments.join(' · '))}</div>` : ''}
+      <div class="shidashi-comment-card-meta">
+        ${ioHtml}
+        ${attachments.length ? `<span class="shidashi-comment-attachments">${escapeHtml(attachments.join(' · '))}</span>` : ''}
+      </div>
       <div class="shidashi-comment-card-actions">
-        <button type="button" class="shidashi-comment-btn shidashi-comment-btn--ghost" data-action="jump" title="Scroll to element">${ICONS.jump} Jump</button>
+        <button type="button" class="shidashi-comment-btn shidashi-comment-btn--ghost" data-action="jump" title="${sameModule ? 'Scroll to component' : `Switch to ${escapeHtml(modLabel)}`}">${ICONS.jump} Jump</button>
         <button type="button" class="shidashi-comment-btn shidashi-comment-btn--ghost" data-action="edit" title="Edit comment &amp; tags">${ICONS.edit} Edit</button>
-        <button type="button" class="shidashi-comment-btn shidashi-comment-btn--ghost" data-action="toggle-status">${ICONS.check} ${isResolved ? 'Reopen' : 'Resolve'}</button>
         <button type="button" class="shidashi-comment-btn shidashi-comment-btn--danger" data-action="delete">
           ${this._confirmDeleteId === c.id ? 'Confirm Delete' : `${ICONS.trash} Delete`}
         </button>
       </div>
     `;
+
+    this._bindScreenshotZoom(card);
 
     card.querySelector('[data-action="jump"]').addEventListener('click', () => {
       this._jumpToComment(c);
@@ -1797,15 +2079,6 @@ export class ShidashiComments {
       this._editingInPanelId = c.id;
       this._confirmDeleteId = null;
       this._renderPanelList(this._panel.querySelector('.shidashi-comments-panel-list'));
-    });
-    card.querySelector('[data-action="toggle-status"]').addEventListener('click', () => {
-      this._sendInput('@shidashi_comment_action@', {
-        action: 'update',
-        id: c.id,
-        comment: c.comment,
-        tags: c.tags || [],
-        status: isResolved ? 'open' : 'resolved',
-      });
     });
     card.querySelector('[data-action="delete"]').addEventListener('click', () => {
       if (this._confirmDeleteId === c.id) {
@@ -1823,52 +2096,102 @@ export class ShidashiComments {
 
   _renderPanelCardEdit(card, c) {
     card.classList.add('is-editing');
+    const isArchived = !!c.archived;
+    const sameModule = this._isSameModule(c);
+    const canRetake = sameModule && !!this._locateCommentAnchor(c);
+    const modLabel = c.module_label || c.module_id || 'another module';
+
+    const editOptionsHtml = !sameModule
+      ? `<div class="shidashi-comment-status-row"><span class="shidashi-comment-snapshot-note">Created in ${escapeHtml(modLabel)} — editing updates comment &amp; tags only</span></div>`
+      : isArchived
+        ? `<div class="shidashi-comment-status-row"><span class="shidashi-comment-snapshot-note">Archived — editing updates comment &amp; tags only</span></div>`
+        : `<div class="shidashi-comment-status-row">
+            <label class="shidashi-comment-status-label" title="${canRetake ? 'Re-capture live screenshot, figures, tables & inputs on save' : 'Component is not currently visible on the page'}">
+              <input type="checkbox" class="shidashi-comment-refresh-chk"${canRetake ? '' : ' disabled'}>
+              <span>Refresh screenshot &amp; inputs</span>
+            </label>
+          </div>`;
+
+    const retakeCopyBtnHtml = sameModule
+      ? `<button type="button" class="shidashi-comment-btn shidashi-comment-btn--ghost" data-action="retake-copy"${canRetake ? '' : ' disabled'} title="${canRetake ? 'Retake screenshot & inputs of this component and save as a new Open comment' : 'Component is not currently visible on the page'}">${ICONS.camera} Retake &amp; Save Copy</button>`
+      : '';
+
     card.innerHTML = `
       <div class="shidashi-comment-card-top">
-        <span class="shidashi-comment-card-id">Editing <code>${escapeHtml(c.id)}</code></span>
+        ${this._renderAuthorHeaderHtml(c)}
       </div>
+      ${this._renderQuoteHtml(c)}
       <textarea class="shidashi-comment-textarea" rows="3"></textarea>
       <div class="shidashi-comment-tag-editor"></div>
-      <div class="shidashi-comment-status-row">
-        <label class="shidashi-comment-status-label">
-          <input type="checkbox" class="shidashi-comment-resolved-chk" ${c.status === 'resolved' ? 'checked' : ''}>
-          <span>Resolved</span>
-        </label>
-        <span class="shidashi-comment-snapshot-note">Snapshot preserved</span>
-      </div>
+      ${editOptionsHtml}
       <div class="shidashi-comment-card-actions">
+        <span class="shidashi-comment-status-msg"></span>
         <button type="button" class="shidashi-comment-btn shidashi-comment-btn--ghost" data-action="cancel">Cancel</button>
+        ${retakeCopyBtnHtml}
         <button type="button" class="shidashi-comment-btn shidashi-comment-btn--primary" data-action="save">Save</button>
       </div>
     `;
 
+    this._bindScreenshotZoom(card);
+
     const textarea = card.querySelector('.shidashi-comment-textarea');
     textarea.value = c.comment || '';
-    const tagEditor = this._mountTagEditor(
-      card.querySelector('.shidashi-comment-tag-editor'),
-      c.tags || []
-    );
+    const tagEditorEl = card.querySelector('.shidashi-comment-tag-editor');
+    const tagEditor = tagEditorEl
+      ? this._mountTagEditor(tagEditorEl, c.tags || [])
+      : null;
     const saveBtn = card.querySelector('[data-action="save"]');
-    const resolvedChk = card.querySelector('.shidashi-comment-resolved-chk');
+    const retakeBtn = card.querySelector('[data-action="retake-copy"]');
+    const refreshChk = card.querySelector('.shidashi-comment-refresh-chk');
+    const statusMsg = card.querySelector('.shidashi-comment-status-msg');
 
-    const updateSave = () => {
-      saveBtn.disabled = !textarea.value.trim();
+    const updateButtons = () => {
+      const empty = !textarea.value.trim();
+      saveBtn.disabled = empty;
+      if (retakeBtn && canRetake) retakeBtn.disabled = empty;
     };
-    textarea.addEventListener('input', updateSave);
-    updateSave();
+    textarea.addEventListener('input', updateButtons);
+    updateButtons();
 
-    const save = () => {
+    let busy = false;
+    const setBusy = (isBusy, msg = '') => {
+      busy = isBusy;
+      saveBtn.disabled = isBusy || !textarea.value.trim();
+      if (retakeBtn) retakeBtn.disabled = isBusy || !canRetake || !textarea.value.trim();
+      statusMsg.textContent = msg;
+    };
+
+    const save = async () => {
+      if (busy) return;
       const comment = textarea.value.trim();
       if (!comment) return;
-      tagEditor.commitPendingInput();
-      this._editingInPanelId = null;
-      this._sendInput('@shidashi_comment_action@', {
-        action: 'update',
-        id: c.id,
-        comment,
-        tags: tagEditor.getTags(),
-        status: resolvedChk.checked ? 'resolved' : 'open',
-      });
+      if (tagEditor) tagEditor.commitPendingInput();
+      const tags = tagEditor ? tagEditor.getTags() : null;
+      const refreshSnapshot = !!(sameModule && refreshChk && !refreshChk.disabled && refreshChk.checked);
+      setBusy(true, refreshSnapshot ? 'Capturing & saving...' : 'Saving...');
+      try {
+        await this._submitUpdateComment(c, comment, tags, refreshSnapshot);
+        this._editingInPanelId = null;
+      } catch (err) {
+        console.error('[shidashi comments] panel save failed:', err);
+        setBusy(false, 'Save failed.');
+      }
+    };
+
+    const retakeCopy = async () => {
+      if (busy || !canRetake || !sameModule) return;
+      const comment = textarea.value.trim();
+      if (!comment) return;
+      if (tagEditor) tagEditor.commitPendingInput();
+      const tags = tagEditor ? tagEditor.getTags() : [];
+      setBusy(true, 'Retaking & saving copy...');
+      try {
+        await this._submitRetakeCopy(c, comment, tags);
+        this._editingInPanelId = null;
+      } catch (err) {
+        console.error('[shidashi comments] panel retake copy failed:', err);
+        setBusy(false, 'Retake failed.');
+      }
     };
 
     textarea.addEventListener('keydown', (e) => {
@@ -1887,6 +2210,7 @@ export class ShidashiComments {
       this._renderPanelList(this._panel.querySelector('.shidashi-comments-panel-list'));
     });
     saveBtn.addEventListener('click', save);
+    if (retakeBtn) retakeBtn.addEventListener('click', retakeCopy);
     textarea.focus();
   }
 }

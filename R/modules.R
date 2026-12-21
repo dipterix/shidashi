@@ -79,7 +79,7 @@ module_info <- function(root_path = template_root(),
 
   module_tbl <- do.call("rbind", lapply(modules_ids, function(mid) {
     x <- modules[[mid]]
-    y <- x[!names(x) %in% c("order", "group", "label", "icon", "badge", "module", "hidden")]
+    y <- x[!names(x) %in% c("order", "group", "label", "icon", "badge", "module", "hidden", "enable_comments")]
     y$module <- mid
     url <- httr2::url_modify("https://dipterix.org/?module=", query = y)
     if (length(x$group) == 1 && x$group %in% group_level) {
@@ -390,11 +390,6 @@ load_module_resource <- function(root_path = template_root(), module_id = NULL, 
               })
             }
 
-            # Automatically enable UI comments when render(..., enable_comments = TRUE)
-            if (isTRUE(shidashi$template_settings$get("enable_comments", FALSE))) {
-              shidashi$enable_comments(session = session)
-            }
-
           })
 
           .(body(server_function))
@@ -405,9 +400,6 @@ load_module_resource <- function(root_path = template_root(), module_id = NULL, 
         module_info$server <- function(input, output, session, ...) {
           shidashi <- asNamespace("shidashi")
           shidashi$register_session(session = session)
-          if (isTRUE(shidashi$template_settings$get("enable_comments", FALSE))) {
-            shidashi$enable_comments(session = session)
-          }
         }
       }
 

@@ -15,6 +15,8 @@ if (FALSE) {
 #' Defines the module server
 server <- function(input, output, session, ...) {
 
+  shidashi::enable_comments(session = session)
+
   output$infobox_progress <- renderProgress({
     val <- input$infobox_make_progress %% 5
     if (val == 2) {

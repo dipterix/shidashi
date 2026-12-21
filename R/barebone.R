@@ -3,8 +3,8 @@ create_barebone <- function(path) {
   src <- system.file("builtin-templates", "AdminLTE3-bare", package = "shidashi")
   fs <- list.files(src, full.names = TRUE, recursive = FALSE, all.files = FALSE,
                    no.. = TRUE, include.dirs = TRUE)
-  # Exclude node_modules, src, and lock files from copy
-  fs <- fs[!basename(fs) %in% c("node_modules", "src", "package-lock.json")]
+  # Exclude node_modules, src, lock files, comments, and logs from copy
+  fs <- fs[!basename(fs) %in% c("node_modules", "src", "package-lock.json", "comments", "logs")]
   file.copy(
     from = fs,
     to = path,
@@ -218,8 +218,8 @@ create_barebone_bslib <- function(path) {
   }
   fs <- list.files(src, full.names = TRUE, recursive = FALSE, all.files = FALSE,
                    no.. = TRUE, include.dirs = TRUE)
-  # Exclude node_modules, src, and lock files from copy
-  fs <- fs[!basename(fs) %in% c("node_modules", "src", "package-lock.json")]
+  # Exclude node_modules, src, lock files, comments, and logs from copy
+  fs <- fs[!basename(fs) %in% c("node_modules", "src", "package-lock.json", "comments", "logs")]
   file.copy(
     from = fs,
     to = path,

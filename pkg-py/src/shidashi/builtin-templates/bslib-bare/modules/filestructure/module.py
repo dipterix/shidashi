@@ -2,6 +2,7 @@
 
 from shiny import Inputs, Outputs, Session, module, ui
 
+import shidashi
 from shidashi.ui import html_highlight_code
 
 APP_TREE = """
@@ -193,4 +194,4 @@ def module_ui() -> ui.TagList:
 
 @module.server
 def module_server(input: Inputs, output: Outputs, session: Session) -> None:
-    pass
+    shidashi.enable_comments(session=session)

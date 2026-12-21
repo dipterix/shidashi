@@ -37,12 +37,12 @@ path = "pkg-py/src/shidashi/__init__.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["pkg-py/src/shidashi"]
-# Source maps stay in the repository, as in the R package
-exclude = ["*.map"]
+# Source maps and saved UI comments stay out of built packages
+exclude = ["*.map", "comments/", "**/comments/**"]
 
 [tool.hatch.build.targets.sdist]
 only-include = ["pkg-py", "LICENSE.md", "pyproject.toml"]
-exclude = ["*.map"]
+exclude = ["*.map", "comments/", "**/comments/**"]
 
 # The files of R's bslib-bare template (inst/builtin-templates/bslib-bare)
 # that the Python package runs as they are. The repository keeps R's copy

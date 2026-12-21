@@ -1,9 +1,11 @@
-"""UI commenting & tagging: disk-first self-contained folders, low-memory
-indexing, tag creation/persistence, authoritative input snapshotting,
-in-UI edit/re-save, delete, path-traversal protection, and standalone injection."""
+"""UI commenting & tagging (v2): app-root disk storage, reactive state_key
+digest filtering, automatic per-App session archiving, author attribution,
+disk-streamed screenshot endpoint, Open snapshot refresh vs Archived immutability,
+registered-only I/O labels, delete, path-traversal protection, and standalone injection."""
 
 from __future__ import annotations
 
+import base64
 import re
 from pathlib import Path
 
@@ -12,12 +14,18 @@ from shiny import App as ShinyApp
 from shiny import reactive, ui
 from shiny.module import ResolvedId
 from shiny.session._session import AppSession
+from starlette.requests import Request
+from starlette.responses import FileResponse, PlainTextResponse
 
 import shidashi
 from _helpers import RecordingConnection, custom, load_app, make_session, run_in_session
+from shidashi._comments import _compute_comment_digest, _make_screenshot_handler
 
 TINY_PNG_B64 = (
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg=="
+)
+WHITE_PNG_B64 = (
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP8//8/AAX+Av7czFnnAAAAAElFTkSuQmCC"
 )
 
 
@@ -29,10 +37,32 @@ def _ready_input(session):
     return session.root_scope().input[ResolvedId("@shidashi_comments_ready@")]
 
 
+def _fake_request(query: str) -> Request:
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/shidashi_comment_img",
+        "query_string": query.encode("utf-8"),
+        "headers": [],
+    }
+    return Request(scope)
+
+
 def test_enable_comments_creates_self_contained_folder_and_keeps_ram_light(
-    template_app, tmp_path: Path
+    make_template, tmp_path: Path
 ):
-    session, conn = make_session(template_app, "module=demo&shared_id=abc")
+    root = make_template(
+        {
+            "modules.yaml": 'modules:\n  demo:\n    label: "Demo"\n',
+            "modules/demo/module.py": (
+                "from shiny import module, ui\n"
+                "@module.ui\ndef module_ui():\n    return ui.div()\n"
+                "@module.server\ndef module_server(input, output, session):\n    pass\n"
+            ),
+        }
+    )
+    app = shidashi.App(root, username="alice")
+    session, conn = make_session(app, "module=demo&shared_id=abc")
     scoped = session.make_scope("demo")
     session.input[ResolvedId("demo-iris_threshold")]._set(1.25)
     session.input[ResolvedId("demo-refresh")]._set(2)
@@ -42,22 +72,29 @@ def test_enable_comments_creates_self_contained_folder_and_keeps_ram_light(
     session.input[ResolvedId(".clientdata_pixelratio")]._set(2)
 
     events: list[tuple[str, str]] = []
+    stores: list[shidashi.CommentStore | None] = []
 
     run_in_session(
         scoped,
-        lambda: shidashi.enable_comments(
-            tags=("bug", "question"),
-            context=lambda sess: f"- Threshold now: `{sess.input['iris_threshold']()}`",
-            storage_path=tmp_path,
-            exclude_inputs=("ignored_key",),
-            on_comment=lambda rec, action, sess: events.append((action, str(rec["id"]))),
-            inject=False,
+        lambda: stores.append(
+            shidashi.enable_comments(
+                tags=("bug", "question"),
+                context=lambda sess: f"- Threshold now: `{sess.input['iris_threshold']()}`",
+                storage_path=tmp_path,
+                exclude_inputs=("ignored_key",),
+                on_comment=lambda rec, action, sess: events.append((action, str(rec["id"]))),
+                inject=False,
+            )
         ),
     )
+    store = stores[0]
+    assert store is not None
 
     configs = custom(conn, "shidashi.comments_config")
     assert len(configs) == 1
     assert configs[0]["enabled"] is True
+    assert configs[0]["author"] == "alice"
+    assert configs[0]["digest"] == _compute_comment_digest(None)
     assert configs[0]["tags"] == ["bug", "question"]
     assert configs[0]["comments"] == []
 
@@ -65,7 +102,6 @@ def test_enable_comments_creates_self_contained_folder_and_keeps_ram_light(
         "action": "add",
         "comment": "Threshold cuts off setosa points.",
         "tags": ["bug", "New Tag"],
-        "status": "open",
         "selection": {
             "mode": "range",
             "text": "Petal.Width threshold 1.25",
@@ -152,6 +188,10 @@ def test_enable_comments_creates_self_contained_folder_and_keeps_ram_light(
     assert len(summaries) == 1
     s = summaries[0]
     assert re.fullmatch(r"comment-[0-9]{6}T[0-9]{6}-[a-z0-9]{4}", s.id)
+    assert s.author == "alice"
+    assert s.module_id == "demo"
+    assert s.digest == _compute_comment_digest(None)
+    assert s.archived is False
     assert s.comment == "Threshold cuts off setosa points."
     assert s.tags == ("bug", "New Tag")
     assert s.has_screenshot is True
@@ -170,11 +210,16 @@ def test_enable_comments_creates_self_contained_folder_and_keeps_ram_light(
     assert (cdir / "tables" / "table-01-demo-sales_table.csv").is_file()
     assert (tmp_path / "tags.json").is_file()
 
-    csv_lines = (cdir / "tables" / "table-01-demo-sales_table.csv").read_text(encoding="utf-8").splitlines()
+    csv_lines = (
+        (cdir / "tables" / "table-01-demo-sales_table.csv")
+        .read_text(encoding="utf-8")
+        .splitlines()
+    )
     assert csv_lines == ['Month,"Sales, USD"', "Jan,100", "Feb,200"]
 
     rec = shidashi.read_comment(s.id, session=scoped)
     assert rec is not None
+    assert rec.author == "alice"
     assert rec.inputs == {"iris_threshold": 1.25, "refresh": 2}
     assert "secret_pw" not in rec.inputs
     assert "ignored_key" not in rec.inputs
@@ -184,6 +229,7 @@ def test_enable_comments_creates_self_contained_folder_and_keeps_ram_light(
     assert rec.shiny_elements["outputs"][0]["output_id"] == "brain_viewer"
 
     assert rec.context_md is not None
+    assert "**Author:** alice" in rec.context_md
     assert "Threshold cuts off setosa points." in rec.context_md
     assert "Threshold now: `1.25`" in rec.context_md
     assert "![Selection screenshot](screenshot.png)" in rec.context_md
@@ -191,11 +237,219 @@ def test_enable_comments_creates_self_contained_folder_and_keeps_ram_light(
     assert "table-01-demo-sales_table.csv" in rec.context_md
     assert '"iris_threshold": 1.25' in rec.context_md
 
+    # Screenshot route handler validates IDs & serves FileResponse
+    handler = _make_screenshot_handler(store)
+    resp_ok = handler(_fake_request(f"id={s.id}"))
+    assert isinstance(resp_ok, FileResponse)
+    assert Path(resp_ok.path) == cdir / "screenshot.png"
+
+    resp_bad = handler(_fake_request("id=../etc/passwd"))
+    assert isinstance(resp_bad, PlainTextResponse)
+    assert resp_bad.status_code == 400
+
+    resp_missing = handler(_fake_request("id=comment-261221T000000-zzzz"))
+    assert isinstance(resp_missing, PlainTextResponse)
+    assert resp_missing.status_code == 404
+
     assert tags == ["bug", "question", "New Tag"]
     assert events == [("add", s.id)]
 
 
-def test_edit_and_resave_preserves_snapshot_and_reloads_from_disk(template_app, tmp_path: Path):
+def test_state_key_digest_filtering_and_auto_archiving_across_app_restarts(
+    make_template, tmp_path: Path
+):
+    root = make_template(
+        {
+            "modules.yaml": 'modules:\n  demo:\n    label: "Demo"\n  other:\n    label: "Other"\n',
+            "modules/demo/module.py": (
+                "from shiny import module, ui\n"
+                "@module.ui\ndef module_ui():\n    return ui.div()\n"
+                "@module.server\ndef module_server(input, output, session):\n    pass\n"
+            ),
+            "modules/other/module.py": (
+                "from shiny import module, ui\n"
+                "@module.ui\ndef module_ui():\n    return ui.div()\n"
+                "@module.server\ndef module_server(input, output, session):\n    pass\n"
+            ),
+        }
+    )
+
+    # App launch 1
+    app1 = shidashi.App(root, username="bob")
+    sess1, conn1 = make_session(app1, "module=demo&shared_id=abc")
+    scoped1 = sess1.make_scope("demo")
+    sess1.input[ResolvedId("demo-subject")]._set("sub-01")
+    sess1.input[ResolvedId("demo-x")]._set(10)
+
+    run_in_session(
+        scoped1,
+        lambda: shidashi.enable_comments(
+            state_key=lambda s: {"subject": s.input["subject"]()},
+            storage_path=tmp_path,
+            inject=False,
+        ),
+    )
+
+    run_in_session(
+        scoped1,
+        lambda: _action_input(scoped1)._set(
+            {
+                "action": "add",
+                "comment": "Sub-01 observation",
+                "tags": ["sub01"],
+                "selection": {
+                    "mode": "element",
+                    "text": "Plot A",
+                    "html": "<div>Plot A</div>",
+                    "markdown": "Plot A",
+                    "css_selector": "#demo-plot",
+                },
+                "screenshot": {"mime_type": "image/png", "data_base64": TINY_PNG_B64},
+                "shiny_elements": {"inputs": [], "outputs": []},
+            }
+        ),
+    )
+
+    d1 = _compute_comment_digest({"subject": "sub-01"})
+    d2 = _compute_comment_digest({"subject": "sub-02"})
+
+    with reactive.isolate():
+        c_sub1 = shidashi.get_comments(session=scoped1)
+    assert len(c_sub1) == 1
+    assert c_sub1[0].digest == d1
+    assert c_sub1[0].archived is False
+    c1_id = c_sub1[0].id
+
+    # Switch reactive input to sub-02 -> sub-01 comment disappears
+    run_in_session(scoped1, lambda: sess1.input[ResolvedId("demo-subject")]._set("sub-02"))
+    with reactive.isolate():
+        assert shidashi.get_comments(session=scoped1) == []
+    syncs = custom(conn1, "shidashi.comments_sync")
+    assert syncs[-1]["digest"] == d2
+    assert syncs[-1]["comments"] == []
+
+    # Add sub-02 comment
+    run_in_session(
+        scoped1,
+        lambda: _action_input(scoped1)._set(
+            {
+                "action": "add",
+                "comment": "Sub-02 observation",
+                "tags": ["sub02"],
+                "selection": {"mode": "element", "text": "Plot A", "html": "<div>Plot A</div>", "markdown": "Plot A"},
+                "shiny_elements": {"inputs": [], "outputs": []},
+            }
+        ),
+    )
+    with reactive.isolate():
+        c_sub2 = shidashi.get_comments(session=scoped1)
+    assert [c.comment for c in c_sub2] == ["Sub-02 observation"]
+
+    # Switch back to sub-01 -> comment1 returns
+    run_in_session(scoped1, lambda: sess1.input[ResolvedId("demo-subject")]._set("sub-01"))
+    with reactive.isolate():
+        assert [c.id for c in shidashi.get_comments(session=scoped1)] == [c1_id]
+
+    # Another module ("other") with same digest DOES see demo's comment (pipeline sharing),
+    # and cross-module edits update ONLY the comment text (preserving tags & snapshot)
+    sess_other, _ = make_session(app1, "module=other&shared_id=abc")
+    scoped_other = sess_other.make_scope("other")
+    sess_other.input[ResolvedId("other-subject")]._set("sub-01")
+    sess_other.input[ResolvedId("other-x")]._set(777)
+    run_in_session(
+        scoped_other,
+        lambda: shidashi.enable_comments(
+            state_key=lambda s: {"subject": s.input["subject"]()},
+            storage_path=tmp_path,
+            inject=False,
+        ),
+    )
+    with reactive.isolate():
+        other_seen = shidashi.get_comments(session=scoped_other)
+    assert len(other_seen) == 1
+    assert other_seen[0].id == c1_id
+    assert other_seen[0].module_id == "demo"
+    assert other_seen[0].module_label == "Demo"
+
+    shot_before_cross = (tmp_path / c1_id / "screenshot.png").read_bytes()
+    run_in_session(
+        scoped_other,
+        lambda: _action_input(scoped_other)._set(
+            {
+                "action": "update",
+                "id": c1_id,
+                "comment": "Cross-module edit",
+                "tags": ["sub01", "cross-module"],
+                "refresh_snapshot": True,
+                "screenshot": {"mime_type": "image/png", "data_base64": WHITE_PNG_B64},
+                "selection": {"mode": "element", "text": "Other", "html": "<div>Other</div>", "markdown": "Other"},
+                "shiny_elements": {"inputs": [], "outputs": []},
+            }
+        ),
+    )
+    rec_cross = shidashi.read_comment(c1_id, session=scoped_other)
+    assert rec_cross is not None
+    assert rec_cross.comment == "Cross-module edit"
+    assert rec_cross.tags == ["sub01", "cross-module"]
+    assert rec_cross.inputs["x"] == 10
+    assert (tmp_path / c1_id / "screenshot.png").read_bytes() == shot_before_cross
+
+    # App launch 2 (new App -> new _app_session_token) -> comment1 is automatically Archived
+    app2 = shidashi.App(root, username="bob")
+    assert app2._app_session_token != app1._app_session_token
+    sess2, _ = make_session(app2, "module=demo&shared_id=abc")
+    scoped2 = sess2.make_scope("demo")
+    sess2.input[ResolvedId("demo-subject")]._set("sub-01")
+    sess2.input[ResolvedId("demo-x")]._set(999)
+    run_in_session(
+        scoped2,
+        lambda: shidashi.enable_comments(
+            state_key=lambda s: {"subject": s.input["subject"]()},
+            storage_path=tmp_path,
+            inject=False,
+        ),
+    )
+
+    with reactive.isolate():
+        run2_all = shidashi.get_comments(session=scoped2)
+        run2_open = shidashi.get_comments(session=scoped2, archived=False)
+        run2_arch = shidashi.get_comments(session=scoped2, archived=True)
+        run2_every_digest = shidashi.get_comments(session=scoped2, digest="all")
+
+    assert len(run2_all) == 1
+    assert run2_all[0].id == c1_id
+    assert run2_all[0].archived is True
+    assert run2_open == []
+    assert len(run2_arch) == 1
+    assert len(run2_every_digest) == 2
+
+    # Editing an Archived comment MUST NOT overwrite screenshot or inputs even if refresh_snapshot=True
+    shot_before = (tmp_path / c1_id / "screenshot.png").read_bytes()
+    run_in_session(
+        scoped2,
+        lambda: _action_input(scoped2)._set(
+            {
+                "action": "update",
+                "id": c1_id,
+                "comment": "Updated archived note",
+                "tags": ["sub01", "reviewed"],
+                "refresh_snapshot": True,
+                "screenshot": {"mime_type": "image/png", "data_base64": WHITE_PNG_B64},
+                "selection": {"mode": "element", "text": "Changed", "html": "<div>Changed</div>", "markdown": "Changed"},
+                "shiny_elements": {"inputs": [], "outputs": []},
+            }
+        ),
+    )
+
+    rec = shidashi.read_comment(c1_id, session=scoped2)
+    assert rec is not None
+    assert rec.comment == "Updated archived note"
+    assert rec.tags == ["sub01", "reviewed"]
+    assert rec.inputs["x"] == 10
+    assert (tmp_path / c1_id / "screenshot.png").read_bytes() == shot_before
+
+
+def test_open_edit_preserves_by_default_and_refreshes_on_opt_in(template_app, tmp_path: Path):
     session, _ = make_session(template_app, "module=demo&shared_id=abc")
     scoped = session.make_scope("demo")
     session.input[ResolvedId("demo-x")]._set(42)
@@ -217,7 +471,6 @@ def test_edit_and_resave_preserves_snapshot_and_reloads_from_disk(template_app, 
                 "action": "add",
                 "comment": "Initial note",
                 "tags": ["bug"],
-                "status": "open",
                 "selection": {
                     "mode": "element",
                     "text": "Hello",
@@ -233,9 +486,9 @@ def test_edit_and_resave_preserves_snapshot_and_reloads_from_disk(template_app, 
 
     with reactive.isolate():
         s1 = shidashi.get_comments(session=scoped)[0]
-    shot_before = (tmp_path / s1.id / "screenshot.png").read_bytes()
+    shot_tiny = (tmp_path / s1.id / "screenshot.png").read_bytes()
 
-    # Change live input — editing must preserve the original snapshot (x = 42)
+    # Default edit preserves original snapshot (x = 42, TINY_PNG)
     session.input[ResolvedId("demo-x")]._set(999)
     run_in_session(
         scoped,
@@ -243,41 +496,117 @@ def test_edit_and_resave_preserves_snapshot_and_reloads_from_disk(template_app, 
             {
                 "action": "update",
                 "id": s1.id,
-                "comment": "Edited note with extra detail",
+                "comment": "Edited note without refresh",
                 "tags": ["bug", "follow-up"],
-                "status": "resolved",
+                "refresh_snapshot": False,
             }
         ),
     )
 
-    with reactive.isolate():
-        s2 = shidashi.get_comments(session=scoped)[0]
-    assert s2.comment == "Edited note with extra detail"
-    assert s2.tags == ("bug", "follow-up")
-    assert s2.status == "resolved"
+    rec1 = shidashi.read_comment(s1.id, session=scoped)
+    assert rec1 is not None
+    assert rec1.comment == "Edited note without refresh"
+    assert rec1.inputs["x"] == 42
+    assert (tmp_path / s1.id / "screenshot.png").read_bytes() == shot_tiny
 
-    rec = shidashi.read_comment(s1.id, session=scoped)
-    assert rec is not None
-    assert rec.inputs["x"] == 42
-    assert rec.developer_context == "Static developer context line"
-    assert rec.context_md is not None
-    assert "Edited note with extra detail" in rec.context_md
-    assert "`follow-up`" in rec.context_md
-    assert "Static developer context line" in rec.context_md
-    assert (tmp_path / s1.id / "screenshot.png").read_bytes() == shot_before
+    # Open edit with refresh_snapshot=True updates screenshot & live inputs
+    run_in_session(
+        scoped,
+        lambda: _action_input(scoped)._set(
+            {
+                "action": "update",
+                "id": s1.id,
+                "comment": "Edited note with refresh",
+                "tags": ["bug", "refreshed"],
+                "refresh_snapshot": True,
+                "selection": {
+                    "mode": "element",
+                    "text": "Updated",
+                    "html": "<p>Updated</p>",
+                    "markdown": "Updated",
+                    "css_selector": "#demo-p",
+                },
+                "screenshot": {"mime_type": "image/png", "data_base64": WHITE_PNG_B64},
+                "shiny_elements": {"inputs": [], "outputs": []},
+            }
+        ),
+    )
+
+    rec2 = shidashi.read_comment(s1.id, session=scoped)
+    assert rec2 is not None
+    assert rec2.comment == "Edited note with refresh"
+    assert rec2.inputs["x"] == 999
+    assert rec2.anchor["css_selector"] == "#demo-p"
+    assert (tmp_path / s1.id / "screenshot.png").read_bytes() == base64.b64decode(WHITE_PNG_B64)
 
     # Reload a fresh CommentStore from disk
     store2 = shidashi.CommentStore(tmp_path)
     reloaded = store2.list_summaries()
     assert len(reloaded) == 1
-    assert reloaded[0].comment == "Edited note with extra detail"
-    assert reloaded[0].status == "resolved"
-    assert "follow-up" in store2.tags
+    assert reloaded[0].comment == "Edited note with refresh"
+    assert "refreshed" in store2.tags
+
+
+def test_registered_io_filtering_and_labels(template_app, tmp_path: Path):
+    session, conn = make_session(template_app, "module=demo&shared_id=abc")
+    scoped = session.make_scope("demo")
+    session.input[ResolvedId("demo-iris_threshold")]._set(1.5)
+    session.input[ResolvedId("demo-unregistered_slider")]._set(77)
+
+    run_in_session(
+        scoped,
+        lambda: shidashi.enable_comments(
+            storage_path=tmp_path,
+            registered_inputs={"iris_threshold": "Threshold Petal.Width"},
+            registered_outputs={"iris_plot": "Scatter plot of iris flowers."},
+            inject=False,
+        ),
+    )
+
+    cfg = custom(conn, "shidashi.comments_config")[-1]
+    assert cfg["has_registry"] is True
+    assert "demo-iris_threshold" in cfg["registered_inputs"]
+    assert "demo-iris_plot" in cfg["registered_outputs"]
+
+    run_in_session(
+        scoped,
+        lambda: _action_input(scoped)._set(
+            {
+                "action": "add",
+                "comment": "Check registered elements",
+                "tags": [],
+                "selection": {"mode": "element", "text": "Card", "html": "<div>Card</div>", "markdown": "Card"},
+                "shiny_elements": {
+                    "inputs": [
+                        {"dom_id": "demo-iris_threshold", "label": "Threshold by Petal.Width"},
+                        {"dom_id": "demo-unregistered_slider", "label": "Internal Slider"},
+                    ],
+                    "outputs": [
+                        {"dom_id": "demo-iris_plot"},
+                        {"dom_id": "demo-unregistered_table"},
+                    ],
+                },
+            }
+        ),
+    )
+
+    with reactive.isolate():
+        s = shidashi.get_comments(session=scoped)[0]
+    assert s.covered_input_ids == ("iris_threshold",)
+    assert s.covered_input_labels == ("Threshold by Petal.Width",)
+    assert s.covered_output_ids == ("iris_plot",)
+    assert s.covered_output_labels == ("Scatter plot of iris flowers.",)
+
+    rec = shidashi.read_comment(s.id, session=scoped)
+    assert rec is not None
+    assert len(rec.shiny_elements["inputs"]) == 1
+    assert len(rec.shiny_elements["outputs"]) == 1
+    assert rec.inputs == {"iris_threshold": 1.5, "unregistered_slider": 77}
 
 
 def test_delete_removes_folder_and_invalid_ids_rejected(template_app, tmp_path: Path):
     session, _ = make_session(template_app, "module=demo")
-    stores: list[shidashi.CommentStore] = []
+    stores: list[shidashi.CommentStore | None] = []
     run_in_session(
         session,
         lambda: stores.append(
@@ -285,6 +614,7 @@ def test_delete_removes_folder_and_invalid_ids_rejected(template_app, tmp_path: 
         ),
     )
     store = stores[0]
+    assert store is not None
 
     run_in_session(
         session,
@@ -316,7 +646,7 @@ def test_delete_removes_folder_and_invalid_ids_rejected(template_app, tmp_path: 
         assert shidashi.get_comments(session=session) == []
 
 
-def test_default_module_storage_path_tags_ready_disable_and_standalone_inject(
+def test_default_app_root_storage_tags_ready_disable_and_standalone_inject(
     make_template, tmp_path: Path
 ):
     root = make_template(
@@ -332,12 +662,13 @@ def test_default_module_storage_path_tags_ready_disable_and_standalone_inject(
     app = load_app(root)
     session, conn = make_session(app, "module=demo&shared_id=abc")
     scoped = session.make_scope("demo")
-    stores: list[shidashi.CommentStore] = []
+    stores: list[shidashi.CommentStore | None] = []
     run_in_session(
         scoped,
         lambda: stores.append(shidashi.enable_comments(tags=("alpha",), inject=False)),
     )
-    assert stores[0].path == (root / "modules" / "demo" / "comments").resolve()
+    assert stores[0] is not None
+    assert stores[0].path == (root / "comments").resolve()
 
     run_in_session(scoped, lambda: shidashi.add_comment_tags(["beta", "ALPHA"]))
     with reactive.isolate():
@@ -368,11 +699,34 @@ def test_default_module_storage_path_tags_ready_disable_and_standalone_inject(
     assert custom(plain_conn, "shidashi.comments_config")[-1]["enabled"] is True
 
 
-def test_app_enable_comments_flag_auto_enables_modules(make_template):
+def test_comments_enabled_respects_app_flag_and_modules_yaml(make_template):
     root = make_template(
         {
-            "modules.yaml": 'modules:\n  demo:\n    label: "Demo"\n',
-            "modules/demo/module.py": (
+            "modules.yaml": (
+                "modules:\n"
+                "  alpha:\n"
+                '    label: "Alpha"\n'
+                "  beta:\n"
+                '    label: "Beta"\n'
+                "    enable_comments: no\n"
+                "  gamma:\n"
+                '    label: "Gamma"\n'
+            ),
+            "modules/alpha/module.py": (
+                "from shiny import module, ui\n"
+                "import shidashi\n"
+                "@module.ui\ndef module_ui():\n    return ui.div()\n"
+                "@module.server\ndef module_server(input, output, session):\n"
+                "    shidashi.enable_comments(session=session)\n"
+            ),
+            "modules/beta/module.py": (
+                "from shiny import module, ui\n"
+                "import shidashi\n"
+                "@module.ui\ndef module_ui():\n    return ui.div()\n"
+                "@module.server\ndef module_server(input, output, session):\n"
+                "    shidashi.enable_comments(session=session)\n"
+            ),
+            "modules/gamma/module.py": (
                 "from shiny import module, ui\n"
                 "@module.ui\ndef module_ui():\n    return ui.div()\n"
                 "@module.server\ndef module_server(input, output, session):\n    pass\n"
@@ -380,18 +734,44 @@ def test_app_enable_comments_flag_auto_enables_modules(make_template):
         }
     )
 
-    # Default (enable_comments=False): run_module does not send comments_config
+    # Default app has enable_comments=True; modules.yaml can disable individual modules
+    app = load_app(root)
+    assert app.enable_comments is True
+    assert shidashi.comments_enabled(module_id="alpha", root=root) is True
+    assert shidashi.comments_enabled(module_id="beta", root=root) is False
+
+    # modules.yaml enable_comments key does not leak into sidebar URLs
+    from shidashi._modules import module_info, read_settings
+
+    beta_info = module_info(read_settings(root), "beta")
+    assert beta_info is not None
+    assert "enable_comments" not in (beta_info["url"] or "")
+
+    # gamma does not call enable_comments() -> run_module() does NOT auto-enable
+    sess_g, conn_g = make_session(app, "module=gamma&shared_id=abc")
+    run_in_session(sess_g, lambda: shidashi.run_module(sess_g))
+    assert custom(conn_g, "shidashi.comments_config") == []
+
+    # alpha calls enable_comments() -> enabled in <root>/comments
+    sess_a, conn_a = make_session(app, "module=alpha&shared_id=abc")
+    run_in_session(sess_a, lambda: shidashi.run_module(sess_a))
+    configs_a = custom(conn_a, "shidashi.comments_config")
+    assert len(configs_a) == 1
+    assert configs_a[0]["enabled"] is True
+    assert (root / "comments").resolve() in app._comment_stores
+
+    # beta has enable_comments: no -> enable_comments() disables automatically
+    sess_b, conn_b = make_session(app, "module=beta&shared_id=abc")
+    run_in_session(sess_b, lambda: shidashi.run_module(sess_b))
+    configs_b = custom(conn_b, "shidashi.comments_config")
+    assert len(configs_b) == 1
+    assert configs_b[0]["enabled"] is False
+
+    # App-level enable_comments=False disables all modules
     app_off = shidashi.App(root, enable_comments=False)
-    sess_off, conn_off = make_session(app_off, "module=demo&shared_id=abc")
+    sess_off, conn_off = make_session(app_off, "module=alpha&shared_id=abc")
     run_in_session(sess_off, lambda: shidashi.run_module(sess_off))
-    assert custom(conn_off, "shidashi.comments_config") == []
-
-    # Opt-in (enable_comments=True): run_module auto-enables comments in modules/demo/comments
-    app_on = shidashi.App(root, enable_comments=True)
-    sess_on, conn_on = make_session(app_on, "module=demo&shared_id=abc")
-    run_in_session(sess_on, lambda: shidashi.run_module(sess_on))
-    configs = custom(conn_on, "shidashi.comments_config")
-    assert len(configs) == 1
-    assert configs[0]["enabled"] is True
-    assert (root / "modules" / "demo" / "comments").resolve() in app_on._comment_stores
-
+    configs_off = custom(conn_off, "shidashi.comments_config")
+    assert len(configs_off) == 1
+    assert configs_off[0]["enabled"] is False
+    assert (root / "comments").resolve() not in app_off._comment_stores

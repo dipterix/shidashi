@@ -101,6 +101,9 @@ init_app <- function(env = parent.frame()) {
     global_env$comment_stores <- new_fastmap()
   }
 
+  # Unique token per app launch (distinguishes Open vs Archived UI comments)
+  global_env$app_session_token <- tolower(rand_string(length = 16L))
+
   set_shidashi_globals(global_env)
 
   # Generate a shared_id once so that both UI rendering (load_module)
@@ -130,6 +133,38 @@ init_app <- function(env = parent.frame()) {
 
 # ---- helpers: the goal is to avoid direct calls to get_shidashi_globals()
 # elsewhere
+globals_get_app_session_token <- function(session = NULL) {
+  global_env <- get_shidashi_globals()
+  if (is.environment(global_env) &&
+      is.character(global_env$app_session_token) &&
+      length(global_env$app_session_token) == 1L &&
+      !is.na(global_env$app_session_token) &&
+      nzchar(global_env$app_session_token)) {
+    return(global_env$app_session_token)
+  }
+  # Fallback for standalone Shiny apps running without init_app()
+  if (!is.null(session)) {
+    root <- tryCatch(session$rootScope(), error = function(e) session)
+    if (!is.null(root) && is.environment(root$userData)) {
+      tok <- root$userData[["@shidashi_app_token@"]]
+      if (is.character(tok) && length(tok) == 1L && !is.na(tok) && nzchar(tok)) {
+        return(tok)
+      }
+      tok <- root$token
+      if (!is.character(tok) || length(tok) != 1L || is.na(tok) || !nzchar(tok)) {
+        tok <- tolower(rand_string(length = 16L))
+      }
+      root$userData[["@shidashi_app_token@"]] <- tok
+      return(tok)
+    }
+    tok <- session$token
+    if (is.character(tok) && length(tok) == 1L && !is.na(tok) && nzchar(tok)) {
+      return(tok)
+    }
+  }
+  NULL
+}
+
 globals_get_module_input_specs <- function(module_id) {
   global_env <- get_shidashi_globals()
   if (!is.environment(global_env)) {

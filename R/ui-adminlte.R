@@ -112,7 +112,7 @@ adminlte_sidebar <- function(root_path = template_root(),
     if (isTRUE(x$hidden)) {
       return(NULL)
     }
-    y <- x[!names(x) %in% c("order", "group", "label", "icon", "badge", "module", "hidden")]
+    y <- x[!names(x) %in% c("order", "group", "label", "icon", "badge", "module", "hidden", "enable_comments")]
     y$module <- mid
     y$shared_id <- shared_id
     url <- httr2::url_modify("https://dipterix.org/?module=", query = y)

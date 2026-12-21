@@ -88,6 +88,8 @@ def module_ui() -> TagList:
 
 @module.server
 def module_server(input: Inputs, output: Outputs, session: Session) -> None:
+    shidashi.enable_comments(session=session)
+
     @shidashi.effect
     @reactive.event(input.card_tool_modal)
     def show_alert() -> None:

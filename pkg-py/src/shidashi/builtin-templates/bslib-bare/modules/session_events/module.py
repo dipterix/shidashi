@@ -4,6 +4,8 @@ across the pages of a dashboard window (R: modules/session_events/)."""
 from htmltools import TagList
 from shiny import Inputs, Outputs, Session, module
 
+import shidashi
+
 from .session_events import (
     server_session_events,
     ui_global_events,
@@ -19,4 +21,5 @@ def module_ui() -> TagList:
 
 @module.server
 def module_server(input: Inputs, output: Outputs, session: Session) -> None:
+    shidashi.enable_comments(session=session)
     server_session_events(input, output, session)

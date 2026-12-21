@@ -33,7 +33,7 @@ node_modules$
 ^inst/builtin-templates/bslib-bare/www/shidashi/css/shidashi\.css\.map$
 ^inst/builtin-templates/bslib-bare/www/shidashi/js/comments-standalone\.js\.map$
 ^inst/builtin-templates/bslib-bare/www/shidashi/css/comments-standalone\.css\.map$
-(^|/)comments$
+(^|/)comments(/|$)
 ^inst/builtin-templates/bslib-bare/www/stream$
 ^inst/screenshots$
 ^cran-comments\.md$

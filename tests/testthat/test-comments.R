@@ -1,4 +1,4 @@
-# ---- Tests for Shiny-injected UI Commenting & Tagging ----
+# ---- Tests for Shiny-injected UI Commenting & Tagging (v2) ----
 
 make_comment_mock_session <- function(ns_id = NULL) {
   session <- shiny::MockShinySession$new()
@@ -18,9 +18,15 @@ make_comment_mock_session <- function(ns_id = NULL) {
 
 # 1x1 transparent PNG in base64
 TINY_PNG_B64 <- "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg=="
+# Second distinct 1x1 PNG in base64 (white pixel)
+WHITE_PNG_B64 <- "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR42mP8//8/AAX+Av7czFnnAAAAAElFTkSuQmCC"
 
 test_that("enable_comments sends config, stores self-contained folder on disk, and keeps RAM light", {
   storage_dir <- withr::local_tempdir()
+  old_user <- template_settings$get("username", NULL)
+  on.exit(template_settings$set(username = old_user), add = TRUE)
+  template_settings$set(username = "alice")
+
   mock <- make_comment_mock_session("demo")
   mock$root$setInputs(
     `demo-iris_threshold` = 1.25,
@@ -48,11 +54,13 @@ test_that("enable_comments sends config, stores self-contained folder on disk, a
     )
   })
 
-  # Initial config message sent with array-wrapped tags & empty comments
+  # Initial config message sent with author, default digest(list()), tags & empty comments
   expect_gte(length(mock$sent$messages), 1L)
   cfg <- mock$sent$messages[[1L]]
   expect_identical(cfg$type, "shidashi.comments_config")
   expect_true(cfg$message$enabled)
+  expect_identical(cfg$message$author, "alice")
+  expect_identical(cfg$message$digest, digest::digest(list()))
   expect_identical(unlist(cfg$message$tags), c("bug", "question"))
   expect_length(cfg$message$comments, 0L)
 
@@ -61,7 +69,6 @@ test_that("enable_comments sends config, stores self-contained folder on disk, a
     action = "add",
     comment = "Threshold cuts off setosa points.",
     tags = list("bug", "New Tag"),
-    status = "open",
     selection = list(
       mode = "range",
       text = "Petal.Width threshold 1.25",
@@ -114,6 +121,10 @@ test_that("enable_comments sends config, stores self-contained folder on disk, a
   expect_length(summaries, 1L)
   s <- summaries[[1L]]
   expect_match(s$id, "^comment-[0-9]{6}T[0-9]{6}-[a-z0-9]{4}$")
+  expect_identical(s$author, "alice")
+  expect_identical(s$module_id, "demo")
+  expect_identical(s$digest, digest::digest(list()))
+  expect_false(isTRUE(s$archived))
   expect_identical(s$comment, "Threshold cuts off setosa points.")
   expect_identical(s$tags, c("bug", "New Tag"))
   expect_true(s$has_screenshot)
@@ -141,6 +152,9 @@ test_that("enable_comments sends config, stores self-contained folder on disk, a
 
   # Verify full lazy read_comment()
   rec <- read_comment(s$id, session = mock$session)
+  expect_identical(rec$author, "alice")
+  expect_identical(rec$digest, digest::digest(list()))
+  expect_identical(rec$module_id, "demo")
   expect_identical(rec$inputs$iris_threshold, 1.25)
   expect_identical(rec$inputs$refresh, 2L)
   # Passwords, exclude_inputs, internal @... and .clientdata_* must be excluded
@@ -149,19 +163,27 @@ test_that("enable_comments sends config, stores self-contained folder on disk, a
   expect_false("@shidashi_event@" %in% names(rec$inputs))
   expect_false(".clientdata_pixelratio" %in% names(rec$inputs))
 
-  # Covered inputs unprefixed & enriched; password redacted
-  expect_identical(rec$shiny_elements$inputs[[1L]]$input_id, "iris_threshold")
-  expect_identical(rec$shiny_elements$inputs[[1L]]$value, 1.25)
-  expect_identical(rec$shiny_elements$inputs[[2L]]$value, "[redacted]")
-  expect_identical(rec$shiny_elements$outputs[[1L]]$output_id, "brain_viewer")
-
-  # context.md includes user comment, developer context, screenshot, figure, table, and inputs
+  # context.md includes author, digest, user comment, developer context, screenshot, figure, table, and inputs
+  expect_match(rec$context_md, "\\*\\*Author:\\*\\* alice")
+  expect_match(rec$context_md, digest::digest(list()), fixed = TRUE)
   expect_match(rec$context_md, "Threshold cuts off setosa points\\.")
   expect_match(rec$context_md, "Threshold now: `1\\.25`")
   expect_match(rec$context_md, "!\\[Selection screenshot\\]\\(screenshot\\.png\\)")
   expect_match(rec$context_md, "figure-01-demo-brain_viewer\\.png")
   expect_match(rec$context_md, "table-01-demo-sales_table\\.csv")
   expect_match(rec$context_md, '"iris_threshold": 1\\.25')
+
+  # Disk-streamed screenshot HTTP handler validates IDs & serves exact PNG bytes
+  res_ok <- comment_screenshot_http_handler(store, list(QUERY_STRING = paste0("?id=", s$id)))
+  expect_identical(res_ok$status, 200L)
+  expect_identical(res_ok$content_type, "image/png")
+  expect_identical(res_ok$content, jsonlite::base64_dec(TINY_PNG_B64))
+
+  res_bad <- comment_screenshot_http_handler(store, list(QUERY_STRING = "?id=../etc/passwd"))
+  expect_identical(res_bad$status, 400L)
+
+  res_missing <- comment_screenshot_http_handler(store, list(QUERY_STRING = "?id=comment-261221T000000-zzzz"))
+  expect_identical(res_missing$status, 404L)
 
   # Tag catalog persisted & merged with new user-created tag
   tags <- shiny::isolate(get_comment_tags(session = mock$session))
@@ -172,8 +194,179 @@ test_that("enable_comments sends config, stores self-contained folder on disk, a
   expect_identical(events[[1L]]$action, "add")
 })
 
-test_that("editing and re-saving a comment updates meta.json & context.md while preserving snapshot", {
+test_that("reactive state_key digest filters comments and init_app() auto-archives across launches", {
   storage_dir <- withr::local_tempdir()
+  old_globals <- get_shidashi_globals()
+  on.exit(set_shidashi_globals(old_globals), add = TRUE)
+
+  # Launch 1
+  env1 <- new.env(parent = emptyenv())
+  init_app(env = env1)
+  tok1 <- globals_get_app_session_token()
+  expect_true(is.character(tok1) && nzchar(tok1))
+
+  mock1 <- make_comment_mock_session("demo")
+  mock1$root$setInputs(`demo-subject` = "sub-01", `demo-x` = 10)
+
+  shiny::withReactiveDomain(mock1$session, {
+    subject_key <- shiny::reactive(list(subject = mock1$session$input$subject))
+    enable_comments(
+      session = mock1$session,
+      state_key = subject_key,
+      storage_path = storage_dir,
+      inject = FALSE
+    )
+  })
+  mock1$root$flushReact()
+
+  # Add comment1 under sub-01
+  mock1$root$setInputs(`@shidashi_comment_action@` = list(
+    action = "add",
+    comment = "Observation on sub-01",
+    tags = list("sub01"),
+    selection = list(mode = "element", text = "Plot A", html = "<div>Plot A</div>",
+                     markdown = "Plot A", css_selector = "#demo-plot"),
+    screenshot = list(mime_type = "image/png", data_base64 = TINY_PNG_B64),
+    shiny_elements = list(inputs = list(), outputs = list())
+  ))
+  mock1$root$flushReact()
+
+  d1 <- digest::digest(list(subject = "sub-01"))
+  d2 <- digest::digest(list(subject = "sub-02"))
+
+  c_sub1 <- shiny::isolate(get_comments(session = mock1$session))
+  expect_length(c_sub1, 1L)
+  expect_identical(c_sub1[[1L]]$digest, d1)
+  expect_false(isTRUE(c_sub1[[1L]]$archived))
+  c1_id <- c_sub1[[1L]]$id
+
+  # Switch reactive input to sub-02 -> comment1 must disappear immediately
+  mock1$root$setInputs(`demo-subject` = "sub-02", `demo-x` = 20)
+  mock1$root$flushReact()
+  expect_length(shiny::isolate(get_comments(session = mock1$session)), 0L)
+  last_sync <- mock1$sent$messages[[length(mock1$sent$messages)]]
+  expect_identical(last_sync$type, "shidashi.comments_sync")
+  expect_identical(last_sync$message$digest, d2)
+  expect_length(last_sync$message$comments, 0L)
+
+  # Add comment2 under sub-02
+  mock1$root$setInputs(`@shidashi_comment_action@` = list(
+    action = "add",
+    comment = "Observation on sub-02",
+    tags = list("sub02"),
+    selection = list(mode = "element", text = "Plot A", html = "<div>Plot A</div>",
+                     markdown = "Plot A", css_selector = "#demo-plot"),
+    screenshot = list(mime_type = "image/png", data_base64 = TINY_PNG_B64),
+    shiny_elements = list(inputs = list(), outputs = list())
+  ))
+  mock1$root$flushReact()
+  expect_length(shiny::isolate(get_comments(session = mock1$session)), 1L)
+  expect_identical(shiny::isolate(get_comments(session = mock1$session))[[1L]]$comment, "Observation on sub-02")
+
+  # Switch back to sub-01 -> comment1 returns, comment2 hidden
+  mock1$root$setInputs(`demo-subject` = "sub-01")
+  mock1$root$flushReact()
+  back <- shiny::isolate(get_comments(session = mock1$session))
+  expect_length(back, 1L)
+  expect_identical(back[[1L]]$id, c1_id)
+
+  # Another module ("other") with same digest DOES see demo's comment (pipeline sharing),
+  # and cross-module edits update comment text & tags only (preserving original snapshot)
+  mock_other <- make_comment_mock_session("other")
+  mock_other$root$setInputs(`other-subject` = "sub-01", `other-x` = 777)
+  shiny::withReactiveDomain(mock_other$session, {
+    enable_comments(
+      session = mock_other$session,
+      state_key = shiny::reactive(list(subject = mock_other$session$input$subject)),
+      storage_path = storage_dir,
+      inject = FALSE
+    )
+  })
+  mock_other$root$flushReact()
+  other_seen <- shiny::isolate(get_comments(session = mock_other$session))
+  expect_length(other_seen, 1L)
+  expect_identical(other_seen[[1L]]$id, c1_id)
+  expect_identical(other_seen[[1L]]$module_id, "demo")
+
+  shot_before_cross <- readBin(file.path(storage_dir, c1_id, "screenshot.png"), "raw", n = 1000)
+  mock_other$root$setInputs(`@shidashi_comment_action@` = list(
+    action = "update",
+    id = c1_id,
+    comment = "Cross-module edit",
+    tags = list("sub01", "cross-module"),
+    refresh_snapshot = TRUE,
+    screenshot = list(mime_type = "image/png", data_base64 = WHITE_PNG_B64),
+    selection = list(mode = "element", text = "Other", html = "<div>Other</div>", markdown = "Other"),
+    shiny_elements = list(inputs = list(), outputs = list())
+  ))
+  mock_other$root$flushReact()
+  rec_cross <- read_comment(c1_id, session = mock_other$session)
+  expect_identical(rec_cross$comment, "Cross-module edit")
+  expect_identical(unlist(rec_cross$tags), c("sub01", "cross-module"))
+  expect_equal(rec_cross$inputs$x, 10)
+  expect_identical(
+    readBin(file.path(storage_dir, c1_id, "screenshot.png"), "raw", n = 1000),
+    shot_before_cross
+  )
+
+  # Launch 2: fresh init_app() -> new app_session_token; run 1 comments become Archived!
+  env2 <- new.env(parent = emptyenv())
+  init_app(env = env2)
+  tok2 <- globals_get_app_session_token()
+  expect_false(identical(tok1, tok2))
+
+  mock2 <- make_comment_mock_session("demo")
+  mock2$root$setInputs(`demo-subject` = "sub-01", `demo-x` = 999)
+  shiny::withReactiveDomain(mock2$session, {
+    enable_comments(
+      session = mock2$session,
+      state_key = shiny::reactive(list(subject = mock2$session$input$subject)),
+      storage_path = storage_dir,
+      inject = FALSE
+    )
+  })
+  mock2$root$flushReact()
+
+  # For sub-01: comment1 is visible and Archived; comment2 (sub-02) is hidden regardless!
+  run2_all <- shiny::isolate(get_comments(session = mock2$session))
+  expect_length(run2_all, 1L)
+  expect_identical(run2_all[[1L]]$id, c1_id)
+  expect_true(isTRUE(run2_all[[1L]]$archived))
+  expect_length(shiny::isolate(get_comments(session = mock2$session, archived = FALSE)), 0L)
+  expect_length(shiny::isolate(get_comments(session = mock2$session, archived = TRUE)), 1L)
+  expect_length(shiny::isolate(get_comments(session = mock2$session, digest = "all")), 2L)
+
+  # Editing an Archived comment MUST NOT overwrite its screenshot or inputs even if refresh_snapshot=TRUE
+  shot_before <- readBin(file.path(storage_dir, c1_id, "screenshot.png"), "raw", n = 1000)
+  mock2$root$setInputs(`@shidashi_comment_action@` = list(
+    action = "update",
+    id = c1_id,
+    comment = "Updated archived interpretation",
+    tags = list("sub01", "reviewed"),
+    refresh_snapshot = TRUE,
+    screenshot = list(mime_type = "image/png", data_base64 = WHITE_PNG_B64),
+    selection = list(mode = "element", text = "Changed", html = "<div>Changed</div>", markdown = "Changed"),
+    shiny_elements = list(inputs = list(), outputs = list())
+  ))
+  mock2$root$flushReact()
+
+  rec_arch <- read_comment(c1_id, session = mock2$session)
+  expect_identical(rec_arch$comment, "Updated archived interpretation")
+  expect_identical(unlist(rec_arch$tags), c("sub01", "reviewed"))
+  expect_equal(rec_arch$inputs$x, 10)
+  expect_identical(
+    readBin(file.path(storage_dir, c1_id, "screenshot.png"), "raw", n = 1000),
+    shot_before
+  )
+})
+
+test_that("editing an Open comment preserves snapshot by default and refreshes when refresh_snapshot = TRUE", {
+  storage_dir <- withr::local_tempdir()
+  old_globals <- get_shidashi_globals()
+  on.exit(set_shidashi_globals(old_globals), add = TRUE)
+  app_env <- new.env(parent = emptyenv())
+  init_app(env = app_env)
+
   mock <- make_comment_mock_session("demo")
   mock$root$setInputs(`demo-x` = 42)
 
@@ -191,7 +384,6 @@ test_that("editing and re-saving a comment updates meta.json & context.md while 
     action = "add",
     comment = "Initial note",
     tags = list("bug"),
-    status = "open",
     selection = list(mode = "element", text = "Hello", html = "<p>Hello</p>",
                      markdown = "Hello", css_selector = "#demo-p"),
     screenshot = list(mime_type = "image/png", data_base64 = TINY_PNG_B64),
@@ -200,42 +392,134 @@ test_that("editing and re-saving a comment updates meta.json & context.md while 
   mock$root$flushReact()
 
   s1 <- shiny::isolate(get_comments(session = mock$session))[[1L]]
-  shot_bytes_before <- readBin(file.path(storage_dir, s1$id, "screenshot.png"), "raw", n = 1000)
+  shot_tiny <- readBin(file.path(storage_dir, s1$id, "screenshot.png"), "raw", n = 1000)
 
-  # Change input later — editing the comment must preserve the original snapshot (x = 42)
+  # 1. Default edit (refresh_snapshot = FALSE): preserves original snapshot (x = 42, TINY_PNG)
   mock$root$setInputs(`demo-x` = 999)
   mock$root$setInputs(`@shidashi_comment_action@` = list(
     action = "update",
     id = s1$id,
-    comment = "Edited note with extra detail",
+    comment = "Edited note without refresh",
     tags = list("bug", "follow-up"),
-    status = "resolved"
+    refresh_snapshot = FALSE
   ))
   mock$root$flushReact()
 
-  s2 <- shiny::isolate(get_comments(session = mock$session))[[1L]]
-  expect_identical(s2$comment, "Edited note with extra detail")
-  expect_identical(s2$tags, c("bug", "follow-up"))
-  expect_identical(s2$status, "resolved")
+  rec1 <- read_comment(s1$id, session = mock$session)
+  expect_identical(rec1$comment, "Edited note without refresh")
+  expect_equal(rec1$inputs$x, 42)
+  expect_identical(readBin(file.path(storage_dir, s1$id, "screenshot.png"), "raw", n = 1000), shot_tiny)
 
-  rec <- read_comment(s1$id, session = mock$session)
-  expect_equal(rec$inputs$x, 42)
-  expect_identical(rec$developer_context, "Static developer context line")
-  expect_match(rec$context_md, "Edited note with extra detail")
-  expect_match(rec$context_md, "`follow-up`")
-  expect_match(rec$context_md, "Static developer context line")
+  # 2. Open edit with refresh_snapshot = TRUE: updates screenshot & inputs while keeping id & anchor
+  mock$root$setInputs(`@shidashi_comment_action@` = list(
+    action = "update",
+    id = s1$id,
+    comment = "Edited note with refresh",
+    tags = list("bug", "refreshed"),
+    refresh_snapshot = TRUE,
+    selection = list(mode = "element", text = "Updated", html = "<p>Updated</p>",
+                     markdown = "Updated", css_selector = "#demo-p"),
+    screenshot = list(mime_type = "image/png", data_base64 = WHITE_PNG_B64),
+    shiny_elements = list(inputs = list(), outputs = list())
+  ))
+  mock$root$flushReact()
+
+  rec2 <- read_comment(s1$id, session = mock$session)
+  expect_identical(rec2$comment, "Edited note with refresh")
+  expect_equal(rec2$inputs$x, 999)
+  expect_identical(rec2$anchor$css_selector, "#demo-p")
   expect_identical(
     readBin(file.path(storage_dir, s1$id, "screenshot.png"), "raw", n = 1000),
-    shot_bytes_before
+    jsonlite::base64_dec(WHITE_PNG_B64)
   )
 
-  # Reloading a fresh comment_store from the same directory recovers edited comment & tags
+  # Reloading a fresh comment_store from disk recovers edited comment & tags
   store2 <- comment_store(storage_dir)
   reloaded <- store2$list_summaries()
   expect_length(reloaded, 1L)
-  expect_identical(reloaded[[1L]]$comment, "Edited note with extra detail")
-  expect_identical(reloaded[[1L]]$status, "resolved")
-  expect_true("follow-up" %in% store2$tags)
+  expect_identical(reloaded[[1L]]$comment, "Edited note with refresh")
+  expect_true("refreshed" %in% store2$tags)
+})
+
+test_that("registered-only filtering keeps registered I/O with labels while All Shiny Inputs keeps all non-internal inputs", {
+  storage_dir <- withr::local_tempdir()
+  old_globals <- get_shidashi_globals()
+  on.exit(set_shidashi_globals(old_globals), add = TRUE)
+  app_env <- new.env(parent = emptyenv())
+  init_app(env = app_env)
+
+  # Register one input and one output in module "demo"
+  in_specs <- globals_get_module_input_specs("demo")
+  out_specs <- globals_get_module_output_specs("demo")
+  in_specs$set("iris_threshold", data.frame(
+    inputId = "iris_threshold",
+    description = "Threshold Petal.Width for scatter plot. Extra details.",
+    type = "sliderInput",
+    update = "shiny::updateSliderInput",
+    writable = TRUE,
+    hint = "no_hint",
+    stringsAsFactors = FALSE
+  ))
+  out_specs$set("iris_plot", data.frame(
+    outputId = "iris_plot",
+    description = "Scatter plot of iris flowers. Shows species clusters.",
+    type = "renderPlot",
+    stringsAsFactors = FALSE
+  ))
+
+  mock <- make_comment_mock_session("demo")
+  mock$root$setInputs(`demo-iris_threshold` = 1.5, `demo-unregistered_slider` = 77)
+
+  shiny::withReactiveDomain(mock$session, {
+    enable_comments(session = mock$session, storage_path = storage_dir, inject = FALSE)
+  })
+
+  # Config advertises has_registry = TRUE and DOM-ID -> tooltip maps
+  cfg <- mock$sent$messages[[1L]]$message
+  expect_true(isTRUE(cfg$has_registry))
+  expect_true("demo-iris_threshold" %in% names(cfg$registered_inputs))
+  expect_true("demo-iris_plot" %in% names(cfg$registered_outputs))
+
+  mock$root$setInputs(`@shidashi_comment_action@` = list(
+    action = "add",
+    comment = "Check registered elements only",
+    tags = list(),
+    selection = list(mode = "element", text = "Card", html = "<div>Card</div>", markdown = "Card"),
+    shiny_elements = list(
+      inputs = list(
+        list(dom_id = "demo-iris_threshold", label = "Threshold by Petal.Width",
+             binding = "shiny.sliderInput", tag_name = "input"),
+        list(dom_id = "demo-unregistered_slider", label = "Internal Slider",
+             binding = "shiny.sliderInput", tag_name = "input")
+      ),
+      outputs = list(
+        list(dom_id = "demo-iris_plot", binding = "shiny.plotOutput", tag_name = "div"),
+        list(dom_id = "demo-unregistered_table", binding = "shiny.tableOutput", tag_name = "div")
+      )
+    )
+  ))
+  mock$root$flushReact()
+
+  s <- shiny::isolate(get_comments(session = mock$session))[[1L]]
+  expect_identical(s$covered_input_ids, "iris_threshold")
+  expect_identical(s$covered_input_labels, "Threshold by Petal.Width")
+  expect_identical(s$covered_output_ids, "iris_plot")
+  expect_identical(s$covered_output_labels, "Scatter plot of iris flowers.")
+
+  # Wire payload sends labels (not raw IDs)
+  last_sync <- mock$sent$messages[[length(mock$sent$messages)]]$message
+  wire_item <- last_sync$comments[[1L]]
+  expect_identical(unlist(wire_item$covered_input_labels), "Threshold by Petal.Width")
+  expect_identical(unlist(wire_item$covered_output_labels), "Scatter plot of iris flowers.")
+
+  # Full record: Covered Shiny Elements only has registered I/O, while All Shiny Inputs retains unregistered_slider
+  rec <- read_comment(s$id, session = mock$session)
+  expect_length(rec$shiny_elements$inputs, 1L)
+  expect_identical(rec$shiny_elements$inputs[[1L]]$input_id, "iris_threshold")
+  expect_length(rec$shiny_elements$outputs, 1L)
+  expect_identical(rec$shiny_elements$outputs[[1L]]$output_id, "iris_plot")
+  expect_equal(rec$inputs$iris_threshold, 1.5)
+  expect_equal(rec$inputs$unregistered_slider, 77)
 })
 
 test_that("deleting a comment removes its folder and invalid IDs are rejected", {
@@ -286,7 +570,11 @@ test_that("disable_comments, add_comment_tags, ready re-sync, and use_comments w
   mock$root$setInputs(`@shidashi_comments_ready@` = list(timestamp = 12345))
   mock$root$flushReact()
   expect_gt(length(mock$sent$messages), n_before)
-  expect_identical(mock$sent$messages[[length(mock$sent$messages)]]$type, "shidashi.comments_config")
+  new_types <- vapply(
+    mock$sent$messages[seq.int(n_before + 1L, length(mock$sent$messages))],
+    `[[`, "", "type"
+  )
+  expect_true("shidashi.comments_config" %in% new_types)
 
   # disable_comments pushes enabled = FALSE
   disable_comments(session = mock$session)
@@ -301,22 +589,44 @@ test_that("disable_comments, add_comment_tags, ready re-sync, and use_comments w
   expect_true(file.exists(file.path(dep$src$file, dep$stylesheet)))
 })
 
-test_that("render(..., enable_comments = TRUE/FALSE) configures and auto-enables comments on modules", {
+test_that("comments_enabled() honors template_settings and modules.yaml, and enable_comments() respects enabled", {
   root <- withr::local_tempdir()
   dir.create(file.path(root, "modules", "alpha"), recursive = TRUE)
+  dir.create(file.path(root, "modules", "beta"), recursive = TRUE)
+  dir.create(file.path(root, "modules", "gamma"), recursive = TRUE)
   writeLines(
-    c("modules:", "  alpha:", "    label: Alpha"),
+    c(
+      "modules:",
+      "  alpha:",
+      "    label: Alpha",
+      "  beta:",
+      "    label: Beta",
+      "    enable_comments: no",
+      "  gamma:",
+      "    label: Gamma"
+    ),
     file.path(root, "modules.yaml")
   )
-  writeLines("<div>Alpha</div>", file.path(root, "modules", "alpha", "module-ui.html"))
+  for (m in c("alpha", "beta", "gamma")) {
+    writeLines(sprintf("<div>%s</div>", m), file.path(root, "modules", m, "module-ui.html"))
+  }
+  # alpha and beta call enable_comments(); gamma does not
+  writeLines(
+    "server <- function(input, output, session, ...) { shidashi::enable_comments(session = session) }",
+    file.path(root, "modules", "alpha", "server.R")
+  )
+  writeLines(
+    "server <- function(input, output, session, ...) { shidashi::enable_comments(session = session) }",
+    file.path(root, "modules", "beta", "server.R")
+  )
   writeLines(
     "server <- function(input, output, session, ...) { invisible() }",
-    file.path(root, "modules", "alpha", "server.R")
+    file.path(root, "modules", "gamma", "server.R")
   )
   writeLines("server <- function(input, output, session) {}", file.path(root, "server.R"))
 
   old_root <- template_settings$get("root_path", NULL)
-  old_ec <- template_settings$get("enable_comments", FALSE)
+  old_ec <- template_settings$get("enable_comments", NULL)
   old_globals <- get_shidashi_globals()
   on.exit({
     template_settings$set(root_path = old_root, enable_comments = old_ec)
@@ -325,51 +635,65 @@ test_that("render(..., enable_comments = TRUE/FALSE) configures and auto-enables
 
   app_env <- new.env(parent = emptyenv())
   init_app(env = app_env)
+  template_settings$set(root_path = root, enable_comments = NULL)
 
-  # Mock shiny::runApp / register_mcp_route / setup_mcp_proxy so render() does not start a server
-  local_mocked_bindings(
-    setup_mcp_proxy = function(...) invisible(NULL),
-    register_mcp_route = function(app, ...) app
-  )
-  testthat::local_mocked_bindings(
-    shinyAppDir = function(appDir, ...) list(appDir = appDir),
-    runApp = function(...) invisible(NULL),
-    .package = "shiny"
-  )
+  # render() does not accept enable_comments
+  expect_false("enable_comments" %in% names(formals(render)))
 
-  # 1. render(..., enable_comments = FALSE) — default does not auto-enable
-  render(root_path = root, as_job = FALSE, launch_browser = FALSE, enable_comments = FALSE)
-  expect_false(isTRUE(template_settings$get("enable_comments", FALSE)))
-  ui_lines_off <- readLines(file.path(root, "ui.R"))
-  expect_match(paste(ui_lines_off, collapse = "\n"), '"enable_comments" = FALSE', fixed = TRUE)
+  # modules.yaml enable_comments key does not leak into module URLs
+  mi <- module_info(root_path = root)
+  expect_false(grepl("enable_comments", mi$url[mi$id == "beta"], fixed = TRUE))
 
-  res_off <- load_module(root_path = root, request = list(QUERY_STRING = "?module=alpha"))
-  mock_off <- make_comment_mock_session("alpha")
-  shiny::withReactiveDomain(mock_off$session, {
-    res_off$module$server(mock_off$session$input, mock_off$session$output, mock_off$session)
+  # Default: enabled unless disabled in modules.yaml
+  expect_true(comments_enabled(module_id = "alpha", root_path = root))
+  expect_false(comments_enabled(module_id = "beta", root_path = root))
+  expect_true(comments_enabled(module_id = "gamma", root_path = root))
+
+  # gamma does not call enable_comments() -> load_module() does NOT auto-enable
+  res_gamma <- load_module(root_path = root, request = list(QUERY_STRING = "?module=gamma"))
+  mock_gamma <- make_comment_mock_session("gamma")
+  shiny::withReactiveDomain(mock_gamma$session, {
+    res_gamma$module$server(mock_gamma$session$input, mock_gamma$session$output, mock_gamma$session)
   })
-  msg_types_off <- vapply(mock_off$sent$messages, `[[`, "", "type")
-  expect_false("shidashi.comments_config" %in% msg_types_off)
+  msg_types_gamma <- vapply(mock_gamma$sent$messages, `[[`, "", "type")
+  expect_false("shidashi.comments_config" %in% msg_types_gamma)
+  expect_null(get_session_comment_store(mock_gamma$session))
 
-  # 2. render(..., enable_comments = TRUE) — writes ui.R & auto-enables comments in modules
-  render(root_path = root, as_job = FALSE, launch_browser = FALSE, enable_comments = TRUE)
-  expect_true(isTRUE(template_settings$get("enable_comments", FALSE)))
-  ui_lines_on <- readLines(file.path(root, "ui.R"))
-  expect_match(paste(ui_lines_on, collapse = "\n"), '"enable_comments" = TRUE', fixed = TRUE)
-
-  res_on <- load_module(root_path = root, request = list(QUERY_STRING = "?module=alpha"))
-  mock_on <- make_comment_mock_session("alpha")
-  shiny::withReactiveDomain(mock_on$session, {
-    res_on$module$server(mock_on$session$input, mock_on$session$output, mock_on$session)
+  # alpha calls enable_comments() -> enabled in <root>/comments
+  res_alpha <- load_module(root_path = root, request = list(QUERY_STRING = "?module=alpha"))
+  mock_alpha <- make_comment_mock_session("alpha")
+  shiny::withReactiveDomain(mock_alpha$session, {
+    res_alpha$module$server(mock_alpha$session$input, mock_alpha$session$output, mock_alpha$session)
   })
-  cfg_msgs <- Filter(function(m) identical(m$type, "shidashi.comments_config"), mock_on$sent$messages)
-  expect_gte(length(cfg_msgs), 1L)
-  expect_true(isTRUE(cfg_msgs[[length(cfg_msgs)]]$message$enabled))
-
-  # Default storage path resolves inside modules/alpha/comments
-  st <- get_session_comment_store(mock_on$session)
+  cfg_alpha <- Filter(function(m) identical(m$type, "shidashi.comments_config"), mock_alpha$sent$messages)
+  expect_gte(length(cfg_alpha), 1L)
+  expect_true(isTRUE(cfg_alpha[[length(cfg_alpha)]]$message$enabled))
+  st <- get_session_comment_store(mock_alpha$session)
   expect_identical(
     normalizePath(st$path, winslash = "/", mustWork = FALSE),
-    file.path(normalizePath(root, winslash = "/", mustWork = TRUE), "modules", "alpha", "comments")
+    file.path(normalizePath(root, winslash = "/", mustWork = TRUE), "comments")
   )
+
+  # beta has enable_comments: no in modules.yaml -> enable_comments() disables automatically
+  res_beta <- load_module(root_path = root, request = list(QUERY_STRING = "?module=beta"))
+  mock_beta <- make_comment_mock_session("beta")
+  shiny::withReactiveDomain(mock_beta$session, {
+    res_beta$module$server(mock_beta$session$input, mock_beta$session$output, mock_beta$session)
+  })
+  cfg_beta <- Filter(function(m) identical(m$type, "shidashi.comments_config"), mock_beta$sent$messages)
+  expect_gte(length(cfg_beta), 1L)
+  expect_false(isTRUE(cfg_beta[[length(cfg_beta)]]$message$enabled))
+  expect_null(get_session_comment_store(mock_beta$session))
+
+  # App-level template_settings$set(enable_comments = FALSE) disables all modules
+  template_settings$set(enable_comments = FALSE)
+  expect_false(comments_enabled(module_id = "alpha", root_path = root))
+  mock_alpha_off <- make_comment_mock_session("alpha")
+  shiny::withReactiveDomain(mock_alpha_off$session, {
+    res_alpha$module$server(mock_alpha_off$session$input, mock_alpha_off$session$output, mock_alpha_off$session)
+  })
+  cfg_alpha_off <- Filter(function(m) identical(m$type, "shidashi.comments_config"), mock_alpha_off$sent$messages)
+  expect_gte(length(cfg_alpha_off), 1L)
+  expect_false(isTRUE(cfg_alpha_off[[length(cfg_alpha_off)]]$message$enabled))
+  expect_null(get_session_comment_store(mock_alpha_off$session))
 })

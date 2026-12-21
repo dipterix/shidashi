@@ -67,7 +67,7 @@ def _create(dest: Path, template: str) -> int:
     shutil.copytree(
         builtin_template(template),
         dest,
-        ignore=shutil.ignore_patterns("__pycache__"),
+        ignore=shutil.ignore_patterns("__pycache__", "comments"),
         dirs_exist_ok=True,
     )
     print(f"Created {dest}; run it with: shidashi run {shlex.quote(str(dest))}")

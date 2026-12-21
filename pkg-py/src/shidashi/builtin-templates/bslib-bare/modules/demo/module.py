@@ -71,6 +71,7 @@ def _hues(n: int) -> list[tuple[float, float, float]]:
 
 @module.server
 def module_server(input: Inputs, output: Outputs, session: Session) -> None:
+    shidashi.enable_comments(session=session)
     # the generated analysis: group names and values
     analysis: reactive.value[tuple[list[str], list[float]] | None] = reactive.value(None)
 

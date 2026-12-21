@@ -4,6 +4,8 @@ and more (R: modules/widgets/)."""
 from htmltools import TagList
 from shiny import Inputs, Outputs, Session, module, ui
 
+import shidashi
+
 from .demo_accordion import server_accordion, ui_accordion
 from .demo_flip_box import server_flip_box, ui_flip_box, ui_flip_card
 from .demo_info_box import server_info_box, ui_info_box_advanced, ui_info_box_basic
@@ -94,6 +96,7 @@ def module_ui() -> TagList:
 
 @module.server
 def module_server(input: Inputs, output: Outputs, session: Session) -> None:
+    shidashi.enable_comments(session=session)
     server_notification(input, output, session)
     server_progress(input, output, session)
     server_info_box(input, output, session)
