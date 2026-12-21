@@ -1,12 +1,12 @@
 # The stdio proxy shipped as a Claude plugin (mcp-proxy/ at the root of the
-# repository, next to pkg-r/; the package installs a copy of the proxy only)
+# repository; the package installs a copy of the proxy only)
 
 # The plugin files are not part of the built package, so these tests only run
 # from the source tree. R CMD check runs the tests in <pkg>.Rcheck/, which has
 # no DESCRIPTION: a mcp-proxy/ folder next to the check folder is never used.
 plugin_file <- function(...) {
   pkg <- testthat::test_path("..", "..")
-  plugin <- file.path(pkg, "..", "mcp-proxy")
+  plugin <- file.path(pkg, "mcp-proxy")
   if (!file.exists(file.path(pkg, "DESCRIPTION")) || !dir.exists(plugin)) {
     testthat::skip("plugin files are not part of the built package")
   }

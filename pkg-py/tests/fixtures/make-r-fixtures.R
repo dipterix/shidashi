@@ -5,11 +5,11 @@
 #
 # Run from the repository root after changing either template:
 #   Rscript pkg-py/tests/fixtures/make-r-fixtures.R
-# It uses the R package in pkg-r/ (pkgload::load_all), not an installed copy.
+# It uses the R package at the repository root (pkgload::load_all), not an installed copy.
 
-suppressMessages(pkgload::load_all("pkg-r", quiet = TRUE))
+suppressMessages(pkgload::load_all(".", quiet = TRUE))
 
-root <- normalizePath("pkg-r/inst/builtin-templates/bslib-bare")
+root <- normalizePath("inst/builtin-templates/bslib-bare")
 out <- "pkg-py/tests/fixtures/r"
 dir.create(out, recursive = TRUE, showWarnings = FALSE)
 

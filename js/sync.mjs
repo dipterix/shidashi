@@ -1,10 +1,10 @@
 // Copy what the packages ship from its single source in this repository:
 // the browser bundle built from js/src and the images in js/static, into R's
 // bslib-bare template, and the MCP proxy in mcp-proxy/, into both packages.
-// The copies are committed, so the R package (pkg-r) builds on its own. The
-// Python package runs the page files and www/ of R's bslib-bare template as
-// they are (both packages run one template syntax): its build copies them
-// from pkg-r (pkg-py/hatch_build.py), so they are not copied here.
+// The copies are committed, so the R package at the repository root builds on
+// its own. The Python package runs the page files and www/ of R's bslib-bare
+// template as they are (both packages run one template syntax): its build
+// copies them from inst/ (pkg-py/hatch_build.py), so they are not copied here.
 //
 //   node js/sync.mjs           make every copy an exact mirror of its source
 //   node js/sync.mjs --check   list the copies that differ; exit 1 if any do
@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-const R_WWW = 'pkg-r/inst/builtin-templates/bslib-bare/www';
+const R_WWW = 'inst/builtin-templates/bslib-bare/www';
 
 // Each source (a file or a folder) and its copies, relative to the
 // repository root. `built` marks the output of `npm run build`, which is not
@@ -54,7 +54,7 @@ export const COPIES = [
   {
     from: 'mcp-proxy/shidashi-proxy.mjs',
     to: [
-      'pkg-r/inst/mcp-proxy/shidashi-proxy.mjs',
+      'inst/mcp-proxy/shidashi-proxy.mjs',
       'pkg-py/src/shidashi/mcp-proxy/shidashi-proxy.mjs',
     ],
   },
@@ -198,6 +198,6 @@ if (isScript) {
   console.log(
     check
       ? 'sync: every package copy matches its source'
-      : 'sync: copied the bundle and the images into pkg-r, and the proxy into pkg-r and pkg-py'
+      : 'sync: copied the bundle and the images into inst/, and the proxy into inst/ and pkg-py'
   );
 }

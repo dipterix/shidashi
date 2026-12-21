@@ -22,7 +22,7 @@ from shidashi._rsyntax import (
 )
 from shidashi.ui import as_icon
 
-R_TEMPLATES = Path(__file__).resolve().parents[2] / "pkg-r" / "inst" / "builtin-templates"
+R_TEMPLATES = Path(__file__).resolve().parents[2] / "inst" / "builtin-templates"
 
 # The distinct {{ }} expressions of rave-pipelines' index.html, views/*.html and
 # modules/*/module-ui.html, collected on 2026-12-15 (that repository is not here)
@@ -339,7 +339,7 @@ def test_as_character():
 
 def test_r_templates_parse():
     if not R_TEMPLATES.is_dir():
-        pytest.skip("pkg-r is not next to pkg-py")
+        pytest.skip("inst/builtin-templates is not present")
     files = [p for p in R_TEMPLATES.rglob("*.html") if "www" not in p.relative_to(R_TEMPLATES).parts]
     assert len(files) > 20
     for path in files:

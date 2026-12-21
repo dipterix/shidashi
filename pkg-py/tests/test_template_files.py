@@ -1,4 +1,4 @@
-"""The bslib-bare template's HTML: R's page files, copied from pkg-r at build
+"""The bslib-bare template's HTML: R's page files, copied from inst/ at build
 time by pkg-py/hatch_build.py, and blocks that the R subset parses."""
 
 import tomllib
@@ -10,7 +10,7 @@ from _helpers import BUILTIN, FIXTURES
 from shidashi._template import Templates
 
 ROOT = Path(__file__).resolve().parents[2]
-R_TEMPLATE = ROOT / "pkg-r" / "inst" / "builtin-templates" / "bslib-bare"
+R_TEMPLATE = ROOT / "inst" / "builtin-templates" / "bslib-bare"
 
 
 def _files(root: Path, entry: str) -> list[str]:
@@ -22,7 +22,7 @@ def _files(root: Path, entry: str) -> list[str]:
     )
 
 
-@pytest.mark.skipif(not R_TEMPLATE.is_dir(), reason="needs pkg-r from the repository")
+@pytest.mark.skipif(not R_TEMPLATE.is_dir(), reason="needs inst/ from the repository")
 def test_shared_files_match_r():
     # What the build copies from R's template (pyproject.toml), except the
     # source maps, which the wheel leaves out; pkg-py's views/module-ui.html

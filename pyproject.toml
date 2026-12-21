@@ -1,4 +1,4 @@
-# The Python package; its sources are in pkg-py/ (the R package is in pkg-r/)
+# The Python package; its sources are in pkg-py/ (the R package lives at the repository root)
 [build-system]
 requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
@@ -44,10 +44,10 @@ exclude = ["*.map"]
 only-include = ["pkg-py", "LICENSE.md", "pyproject.toml"]
 exclude = ["*.map"]
 
-# The files of R's bslib-bare template (pkg-r/inst/builtin-templates/
-# bslib-bare) that the Python package runs as they are. The repository keeps
-# R's copy only: pkg-py/hatch_build.py copies them into the package at every
-# build, and .gitignore lists the copies.
+# The files of R's bslib-bare template (inst/builtin-templates/bslib-bare)
+# that the Python package runs as they are. The repository keeps R's copy
+# only: pkg-py/hatch_build.py copies them into the package at every build,
+# and .gitignore lists the copies.
 [tool.hatch.build.hooks.custom]
 path = "pkg-py/hatch_build.py"
 shared = [

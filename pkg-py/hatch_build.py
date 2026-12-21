@@ -3,7 +3,7 @@ package runs as they are (the page files and www/) into the package, at every
 build: ``pip install``, ``pip install -e`` and ``python -m build``.
 
 The repository keeps one copy of these files, R's, in
-pkg-r/inst/builtin-templates/bslib-bare. Their copies in pkg-py are
+inst/builtin-templates/bslib-bare. Their copies in pkg-py are
 gitignored, so this hook also names them to the build. pyproject.toml lists
 the files, under [tool.hatch.build.hooks.custom].
 
@@ -19,7 +19,7 @@ from typing import Any
 
 from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 
-R_TEMPLATE = "pkg-r/inst/builtin-templates/bslib-bare"
+R_TEMPLATE = "inst/builtin-templates/bslib-bare"
 PY_TEMPLATE = "pkg-py/src/shidashi/builtin-templates/bslib-bare"
 # pkg-py's own files directly inside a shared folder, never deleted or
 # overwritten: the module frame, which shows a module's py-shiny UI
@@ -32,7 +32,7 @@ class SharedTemplateHook(BuildHookInterface):
     def initialize(self, version: str, build_data: dict[str, Any]) -> None:
         root = Path(self.root)
         source, dest = root / R_TEMPLATE, root / PY_TEMPLATE
-        # A build from the source archive (sdist) has the copies, and no pkg-r
+        # A build from the source archive (sdist) has the copies, and no inst/
         copy = source.is_dir()
         for entry in self.config["shared"]:
             own = OWN.get(entry, set())

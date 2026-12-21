@@ -6,7 +6,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const outFile = path.resolve(
   __dirname,
-  '../../pkg-r/inst/htmlwidgets/lib/stream-viz/stream_main.js'
+  '../../inst/htmlwidgets/lib/stream-viz/stream_main.js'
 );
 
 await build({
