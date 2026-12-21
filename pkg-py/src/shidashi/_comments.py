@@ -20,11 +20,16 @@ demand via ``session.dynamic_route()``.
 
 Filtering & lifecycle:
   - State digest (``state_key``): comments are stamped with a deterministic
-    digest of a reactive state key (default: digest of ``{}``). Comments are
-    filtered by ``digest`` only so pipeline modules sharing source data share
-    comments (include ``module_id`` in ``state_key`` to isolate per module).
+    digest of a reactive state key (default: digest of ``{}``). Passing ``"*"``
+    (or ``...`` / ``float("nan")``, or a callable returning one) acts as a
+    wildcard filter matching comments with any digest (e.g. for meta-analysis /
+    summary modules; mirrors R's ``state_key = NA``). Comments are filtered by
+    ``digest`` only so pipeline modules sharing source data share comments
+    (include ``module_id`` in ``state_key`` to isolate per module).
     Cross-module comments only allow editing the comment text and tags (never
     re-capturing screenshots or inputs).
+  - UI display limit: at most ``App.max_comments`` (default ``40``; ``0`` for
+    unlimited) comments are rendered in the UI at once.
   - Automatic archiving: each comment records the per-``App`` launch token.
     Comments matching the current launch token are *Open*; comments from
     previous launches are automatically *Archived*.
@@ -41,6 +46,7 @@ import inspect
 import io
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -78,6 +84,8 @@ _COMMENT_ID_RE = re.compile(r"^comment-[0-9]{6}T[0-9]{6}-[a-z0-9]{4}$")
 _ID_ALPHABET = string.ascii_lowercase + string.digits
 _ACTION_INPUT = ResolvedId("@shidashi_comment_action@")
 _READY_INPUT = ResolvedId("@shidashi_comments_ready@")
+_WILDCARD_DIGEST = "*"
+_DEFAULT_MAX_COMMENTS = 40
 
 ContextProvider = str | Mapping[str, Any] | Callable[..., Any] | None
 StateKeyProvider = Callable[..., Any] | Mapping[str, Any] | object | None
@@ -89,20 +97,37 @@ def _is_valid_comment_id(comment_id: object) -> bool:
     return isinstance(comment_id, str) and bool(_COMMENT_ID_RE.fullmatch(comment_id))
 
 
+def _is_wildcard_state_key(value: object) -> bool:
+    return (
+        value is Ellipsis
+        or value == _WILDCARD_DIGEST
+        or (isinstance(value, float) and math.isnan(value))
+    )
+
+
+def _is_wildcard_digest(value: object) -> bool:
+    return _is_wildcard_state_key(value) or value == "all"
+
+
 def _default_comment_digest() -> str:
-    return _compute_comment_digest(None)
+    canonical = json.dumps({}, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
 
 
 def _compute_comment_digest(
     state_key: StateKeyProvider, session: Session | None = None
 ) -> str:
     if state_key is None:
-        val: object = {}
-    elif callable(state_key):
+        return _default_comment_digest()
+    if _is_wildcard_state_key(state_key):
+        return _WILDCARD_DIGEST
+    if callable(state_key):
         params = inspect.signature(state_key).parameters
-        val = state_key() if len(params) == 0 else state_key(session)
+        val: object = state_key() if len(params) == 0 else state_key(session)
         if val is None:
-            val = {}
+            return _default_comment_digest()
+        if _is_wildcard_state_key(val):
+            return _WILDCARD_DIGEST
     else:
         val = state_key
     canonical = json.dumps(
@@ -112,6 +137,39 @@ def _compute_comment_digest(
         ensure_ascii=False,
     )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
+
+
+def _resolve_max_comments_value(value: object) -> int:
+    if value is None or isinstance(value, bool):
+        return _DEFAULT_MAX_COMMENTS
+    if isinstance(value, float):
+        if math.isnan(value):
+            return _DEFAULT_MAX_COMMENTS
+        if math.isinf(value):
+            return 0 if value > 0 else _DEFAULT_MAX_COMMENTS
+        if value == 0:
+            return 0
+        if value < 0:
+            return _DEFAULT_MAX_COMMENTS
+        return max(1, math.floor(value))
+    if isinstance(value, int):
+        if value == 0:
+            return 0
+        if value < 0:
+            return _DEFAULT_MAX_COMMENTS
+        return value
+    try:
+        num = float(str(value).strip())
+    except ValueError:
+        return _DEFAULT_MAX_COMMENTS
+    return _resolve_max_comments_value(num)
+
+
+def _resolve_max_comments(session: Session | None) -> int:
+    app = _get_shidashi_app(session) if session is not None else None
+    if app is not None:
+        return _resolve_max_comments_value(app.max_comments)
+    return _DEFAULT_MAX_COMMENTS
 
 
 def _parse_enable_flag(value: object, *, default: bool = True) -> bool:
@@ -1093,7 +1151,7 @@ class CommentStore:
         )
         if module_id and module_id != "all":
             items = [s for s in items if s.module_id == module_id]
-        if digest and digest != "all":
+        if digest is not None and not _is_wildcard_digest(digest) and digest:
             items = [s for s in items if s.digest == digest]
         if current_app_token is not None:
             items = [
@@ -1163,7 +1221,11 @@ class CommentStore:
             if info is not None:
                 mod_label = info.get("label") or None
 
-        resolved_digest = (digest or "").strip() or _default_comment_digest()
+        resolved_digest = (
+            _WILDCARD_DIGEST
+            if _is_wildcard_digest(digest)
+            else ((digest or "").strip() or _default_comment_digest())
+        )
         resolved_token = app_token or _resolve_app_token(session)
         resolved_author = (author or "").strip() or _resolve_author(session)
 
@@ -1582,9 +1644,11 @@ def enable_comments(
     Works both inside ``shidashi.App`` module servers and in standalone
     ``shiny.App`` servers (auto-injecting standalone JS/CSS via
     ``ui.insert_ui`` when ``inject="auto"``). Comments are stored under
-    ``<app_root>/comments/`` (or ``./comments/`` standalone), scoped by
-    ``module_id`` and the digest of ``state_key``, and automatically archived
-    across app restarts.
+    ``<app_root>/comments/`` (or ``./comments/`` standalone), filtered by the
+    digest of ``state_key`` (pass ``"*"``, ``...``, or ``float("nan")`` for a
+    wildcard filter matching all digests), and automatically archived across
+    app restarts. The UI displays at most ``App.max_comments`` (default 40)
+    comments at a time.
 
     When ``enabled`` is ``None`` (default), resolves via
     ``comments_enabled(session=session)``. When ``False``, commenting is
@@ -1693,6 +1757,7 @@ def enable_comments(
             "tags": active_store.tags,
             "comments": _filtered_wire_comments(state),
             "digest": state.digest,
+            "max_comments": _resolve_max_comments(session),
             "has_registry": has_registry,
             "registered_inputs": _dom_reg_map(reg_in),
             "registered_outputs": _dom_reg_map(reg_out),
@@ -1719,6 +1784,7 @@ def enable_comments(
             "capture_tables": bool(capture_tables),
             "exclude_selectors": excl_selectors,
             "max_html_chars": int(max_html_chars),
+            "max_comments": _resolve_max_comments(session),
         }
         if state.module_id is not None:
             payload["current_module_id"] = state.module_id

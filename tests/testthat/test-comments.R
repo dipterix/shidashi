@@ -697,3 +697,128 @@ test_that("comments_enabled() honors template_settings and modules.yaml, and ena
   expect_false(isTRUE(cfg_alpha_off[[length(cfg_alpha_off)]]$message$enabled))
   expect_null(get_session_comment_store(mock_alpha_off$session))
 })
+
+test_that("wildcard state_key = NA matches comments across all digests and max_comments honors template_settings", {
+  storage_dir <- withr::local_tempdir()
+  old_globals <- get_shidashi_globals()
+  old_max <- template_settings$get("max_comments", NULL)
+  on.exit({
+    set_shidashi_globals(old_globals)
+    template_settings$set(max_comments = old_max)
+  }, add = TRUE)
+
+  app_env <- new.env(parent = emptyenv())
+  init_app(env = app_env)
+  template_settings$set(max_comments = NULL)
+
+  # Module A creates comments under two distinct digests (sub-01, sub-02)
+  mock_a <- make_comment_mock_session("mod_a")
+  mock_a$root$setInputs(`mod_a-subject` = "sub-01")
+  shiny::withReactiveDomain(mock_a$session, {
+    enable_comments(
+      session = mock_a$session,
+      state_key = shiny::reactive(list(subject = mock_a$session$input$subject)),
+      storage_path = storage_dir,
+      inject = FALSE
+    )
+  })
+  mock_a$root$flushReact()
+
+  # Default max_comments is 40L
+  cfg_a <- mock_a$sent$messages[[1L]]$message
+  expect_identical(cfg_a$max_comments, 40L)
+
+  mock_a$root$setInputs(`@shidashi_comment_action@` = list(
+    action = "add",
+    comment = "Sub-01 note",
+    tags = list("sub01"),
+    selection = list(mode = "element", text = "A1", html = "<div>A1</div>", markdown = "A1"),
+    shiny_elements = list(inputs = list(), outputs = list())
+  ))
+  mock_a$root$flushReact()
+
+  mock_a$root$setInputs(`mod_a-subject` = "sub-02")
+  mock_a$root$flushReact()
+  mock_a$root$setInputs(`@shidashi_comment_action@` = list(
+    action = "add",
+    comment = "Sub-02 note",
+    tags = list("sub02"),
+    selection = list(mode = "element", text = "A2", html = "<div>A2</div>", markdown = "A2"),
+    shiny_elements = list(inputs = list(), outputs = list())
+  ))
+  mock_a$root$flushReact()
+
+  # Single-digest module only sees sub-02 right now
+  expect_length(shiny::isolate(get_comments(session = mock_a$session)), 1L)
+  # Explicit digest = NA wildcard on get_comments() sees both
+  expect_length(shiny::isolate(get_comments(session = mock_a$session, digest = NA)), 2L)
+
+  # Summary / meta-analysis module with static state_key = NA sees ALL digests
+  template_settings$set(max_comments = 15)
+  mock_meta <- make_comment_mock_session("summary_mod")
+  shiny::withReactiveDomain(mock_meta$session, {
+    enable_comments(
+      session = mock_meta$session,
+      state_key = NA,
+      storage_path = storage_dir,
+      inject = FALSE
+    )
+  })
+  mock_meta$root$flushReact()
+
+  cfg_meta <- mock_meta$sent$messages[[1L]]$message
+  expect_identical(cfg_meta$digest, "*")
+  expect_identical(cfg_meta$max_comments, 15L)
+  expect_length(cfg_meta$comments, 2L)
+  expect_length(shiny::isolate(get_comments(session = mock_meta$session)), 2L)
+
+  # Comment created inside wildcard module is stored with digest "*" and shown in summary,
+  # without leaking into single-digest module A
+  mock_meta$root$setInputs(`@shidashi_comment_action@` = list(
+    action = "add",
+    comment = "Meta-analysis summary note",
+    tags = list("meta"),
+    selection = list(mode = "element", text = "Meta", html = "<div>Meta</div>", markdown = "Meta"),
+    shiny_elements = list(inputs = list(), outputs = list())
+  ))
+  mock_meta$root$flushReact()
+
+  meta_all <- shiny::isolate(get_comments(session = mock_meta$session))
+  expect_length(meta_all, 3L)
+  meta_own <- Filter(function(x) identical(x$module_id, "summary_mod"), meta_all)
+  expect_length(meta_own, 1L)
+  expect_identical(meta_own[[1L]]$digest, "*")
+  expect_length(shiny::isolate(get_comments(session = mock_a$session)), 1L)
+
+  # Dynamic reactive state_key can switch between specific digest and NA wildcard
+  mock_dyn <- make_comment_mock_session("dyn_mod")
+  mock_dyn$root$setInputs(`dyn_mod-mode` = "single", `dyn_mod-subject` = "sub-01")
+  shiny::withReactiveDomain(mock_dyn$session, {
+    enable_comments(
+      session = mock_dyn$session,
+      state_key = shiny::reactive({
+        if (identical(mock_dyn$session$input$mode, "all")) {
+          NA
+        } else {
+          list(subject = mock_dyn$session$input$subject)
+        }
+      }),
+      storage_path = storage_dir,
+      inject = FALSE
+    )
+  })
+  mock_dyn$root$flushReact()
+  expect_length(shiny::isolate(get_comments(session = mock_dyn$session)), 1L)
+
+  mock_dyn$root$setInputs(`dyn_mod-mode` = "all")
+  mock_dyn$root$flushReact()
+  expect_length(shiny::isolate(get_comments(session = mock_dyn$session)), 3L)
+
+  # template_settings$set(max_comments = Inf) resolves to 0L (unlimited); invalid falls back to 40L
+  template_settings$set(max_comments = Inf)
+  expect_identical(resolve_max_comments(), 0L)
+  template_settings$set(max_comments = -5)
+  expect_identical(resolve_max_comments(), 40L)
+  template_settings$set(max_comments = NA)
+  expect_identical(resolve_max_comments(), 40L)
+})

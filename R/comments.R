@@ -18,16 +18,22 @@
 #
 # Filtering & lifecycle:
 #   - State digest (`state_key`): comments are stamped with `digest::digest()`
-#     of a reactive state key (default `digest::digest(list())`). Comments are
-#     filtered by `digest` only so pipeline modules sharing source data share
-#     comments (include `module_id` in `state_key` to isolate per module).
-#     Cross-module comments only allow editing the comment text and tags
-#     (never refreshing the screenshot/snapshot).
+#     of a reactive state key (default `digest::digest(list())`). Passing `NA`
+#     (or a reactive returning `NA`) acts as a wildcard filter matching all
+#     comments regardless of digest (e.g. for meta-analysis / summary modules).
+#     Comments are filtered by `digest` only so pipeline modules sharing source
+#     data share comments (include `module_id` in `state_key` to isolate per
+#     module). Cross-module comments only allow editing the comment text and
+#     tags (never refreshing the screenshot/snapshot).
+#   - UI display limit: at most `template_settings$get("max_comments", 40L)`
+#     comments are displayed in the UI by default to avoid overcrowding.
 #   - Automatic archiving: each comment stores the app launch `session_token`
 #     created by `init_app()`. Comments whose token matches the current app
 #     launch are Open; comments from earlier app launches are Archived.
 
 COMMENT_ID_PATTERN <- "^comment-[0-9]{6}T[0-9]{6}-[a-z0-9]{4}$"
+WILDCARD_COMMENT_DIGEST <- "*"
+DEFAULT_MAX_COMMENTS <- 40L
 
 is_valid_comment_id <- function(id) {
   is.character(id) &&
@@ -40,9 +46,22 @@ default_comment_digest <- function() {
   digest::digest(list())
 }
 
+is_wildcard_state_key <- function(x) {
+  !is.null(x) && is.atomic(x) && length(x) == 1L && is.na(x)
+}
+
+is_wildcard_digest <- function(x) {
+  is_wildcard_state_key(x) ||
+    identical(x, "all") ||
+    identical(x, WILDCARD_COMMENT_DIGEST)
+}
+
 compute_comment_digest <- function(state_key = NULL, session = NULL) {
   if (is.null(state_key)) {
     return(default_comment_digest())
+  }
+  if (is_wildcard_state_key(state_key)) {
+    return(NA_character_)
   }
   val <- if (is.function(state_key)) {
     fmls <- names(formals(state_key))
@@ -57,7 +76,35 @@ compute_comment_digest <- function(state_key = NULL, session = NULL) {
   if (is.null(val)) {
     return(default_comment_digest())
   }
+  if (is_wildcard_state_key(val)) {
+    return(NA_character_)
+  }
   digest::digest(val)
+}
+
+resolve_max_comments <- function(value = NULL) {
+  val <- if (is.null(value)) {
+    template_settings$get("max_comments", default = DEFAULT_MAX_COMMENTS)
+  } else {
+    value
+  }
+  if (is.null(val) || !length(val) || is.logical(val)) {
+    return(DEFAULT_MAX_COMMENTS)
+  }
+  v <- suppressWarnings(as.numeric(val[[1L]]))
+  if (is.na(v)) {
+    return(DEFAULT_MAX_COMMENTS)
+  }
+  if (is.infinite(v)) {
+    return(if (v > 0) 0L else DEFAULT_MAX_COMMENTS)
+  }
+  if (v == 0) {
+    return(0L)
+  }
+  if (v < 0) {
+    return(DEFAULT_MAX_COMMENTS)
+  }
+  max(1L, as.integer(floor(v)))
 }
 
 resolve_comment_author <- function() {
@@ -1147,8 +1194,8 @@ comment_store <- function(path, tags = character()) {
         items <- Filter(function(x) identical(x$module_id, module_id), items)
       }
     }
-    if (!is.null(digest) && !identical(digest, "all")) {
-      if (length(digest) == 1L && nzchar(digest)) {
+    if (!is.null(digest) && !is_wildcard_digest(digest)) {
+      if (is.character(digest) && length(digest) == 1L && !is.na(digest) && nzchar(digest)) {
         items <- Filter(function(x) identical(x$digest, digest), items)
       }
     }
@@ -1225,7 +1272,9 @@ comment_store <- function(path, tags = character()) {
     } else {
       NULL
     }
-    resolved_digest <- if (is.character(digest) && length(digest) == 1L && nzchar(digest)) {
+    resolved_digest <- if (is_wildcard_digest(digest)) {
+      WILDCARD_COMMENT_DIGEST
+    } else if (is.character(digest) && length(digest) == 1L && !is.na(digest) && nzchar(digest)) {
       digest
     } else {
       default_comment_digest()
@@ -1542,12 +1591,18 @@ use_comments <- function() {
 #' Comments are filtered automatically by the \code{\link[digest]{digest}()}
 #' hash of \code{state_key} (defaulting to \code{digest::digest(list())}),
 #' sharing comments across modules that produce the same state digest (include
-#' \code{module_id} in \code{state_key} to isolate per module). Cross-module
-#' comments only allow editing the comment text and tags (never re-capturing
-#' screenshots or inputs). Comments created during the
-#' current application launch (matching the token created by
+#' \code{module_id} in \code{state_key} to isolate per module). Passing
+#' \code{state_key = NA} (or a reactive returning \code{NA}) acts as a wildcard
+#' filter that shows comments from all digests (useful for summary or
+#' meta-analysis modules). Cross-module comments only allow editing the comment
+#' text and tags (never re-capturing screenshots or inputs). Comments created
+#' during the current application launch (matching the token created by
 #' \code{\link{init_app}()}) appear as \emph{Open}; comments from previous
-#' launches automatically appear as \emph{Archived}.
+#' launches automatically appear as \emph{Archived}. To prevent overcrowded UIs,
+#' the comments panel and page overlays show at most
+#' \code{template_settings$get("max_comments", 40L)} comments by default (set
+#' \code{template_settings$set(max_comments = ...)} to change, or \code{Inf} for
+#' unlimited).
 #'
 #' @param session Shiny session (defaults to
 #'   \code{shiny::getDefaultReactiveDomain()}).
@@ -1555,10 +1610,12 @@ use_comments <- function() {
 #'   Merged with any tags already saved on disk.
 #' @param state_key optional Shiny \code{\link[shiny]{reactive}()} expression
 #'   or function \code{function()} / \code{function(session)} returning a state
-#'   object (for example \code{list(subject = input$subject)}). Its value is
-#'   hashed via \code{\link[digest]{digest}()} to scope visible comments to
-#'   matching application states. Defaults to \code{NULL}, which uses
-#'   \code{digest::digest(list())}.
+#'   object (for example \code{list(subject = input$subject)}), or \code{NA}.
+#'   Its value is hashed via \code{\link[digest]{digest}()} to scope visible
+#'   comments to matching application states. Defaults to \code{NULL}, which
+#'   uses \code{digest::digest(list())}. Pass \code{NA} (or return \code{NA}
+#'   from a reactive) as a wildcard filter that matches comments with any
+#'   digest.
 #' @param context optional module/developer context written into
 #'   \file{context.md}. May be a character string (Markdown), a named list, or
 #'   a function \code{function(session)} evaluated inside \code{shiny::isolate()}
@@ -1603,8 +1660,8 @@ use_comments <- function() {
 #'   target module for \code{comments_enabled()}. In \code{get_comments()},
 #'   \code{NULL} (default) or \code{"all"} includes comments from all modules.
 #' @param digest optional state digest filter for \code{get_comments()};
-#'   defaults to the active session's current state digest, or pass \code{"all"}
-#'   to include all digests.
+#'   defaults to the active session's current state digest, or pass \code{NA} /
+#'   \code{"all"} to include all digests.
 #' @param archived optional logical filter for \code{get_comments()}
 #'   (\code{FALSE} for Open comments only, \code{TRUE} for Archived only,
 #'   \code{NULL} for both).
@@ -1774,13 +1831,18 @@ enable_comments <- function(
     lapply(summaries, summary_to_wire, current_app_token = state$app_token)
   }
 
+  wire_digest <- function() {
+    if (is_wildcard_digest(state$digest)) WILDCARD_COMMENT_DIGEST else state$digest
+  }
+
   sync_payload <- function() {
     reg_io <- get_registered_io_map(session, state$module_id)
     drop_null(list(
       tags = as.list(unname(active_store$tags)),
       comments = filtered_wire_comments(),
-      digest = state$digest,
+      digest = wire_digest(),
       current_module_id = state$module_id,
+      max_comments = resolve_max_comments(),
       has_registry = isTRUE(reg_io$has_registry),
       registered_inputs = reg_io$inputs,
       registered_outputs = reg_io$outputs
@@ -1793,7 +1855,7 @@ enable_comments <- function(
       enabled = TRUE,
       tags = as.list(unname(active_store$tags)),
       comments = filtered_wire_comments(),
-      digest = state$digest,
+      digest = wire_digest(),
       current_module_id = state$module_id,
       author = resolve_comment_author(),
       screenshot_url_base = state$screenshot_url,
@@ -1805,7 +1867,8 @@ enable_comments <- function(
       capture_images = isTRUE(capture_images),
       capture_tables = isTRUE(capture_tables),
       exclude_selectors = as.list(unname(as.character(exclude_selectors))),
-      max_html_chars = as.integer(max_html_chars)[1L]
+      max_html_chars = as.integer(max_html_chars)[1L],
+      max_comments = resolve_max_comments()
     ))
   }
 

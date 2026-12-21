@@ -82,6 +82,10 @@ class App:
     username
         Optional author name recorded on saved UI comments (defaults to the
         operating system user via ``getpass.getuser()``).
+    max_comments
+        Maximum number of comments rendered in the UI at once (default ``40``;
+        set ``0`` for unlimited). Mirrors R's
+        ``template_settings$set(max_comments = ...)``.
 
     Attributes
     ----------
@@ -106,6 +110,7 @@ class App:
         server: ServerFunction | None = None,
         enable_comments: bool = True,
         username: str | None = None,
+        max_comments: int = 40,
     ) -> None:
         self.root = Path(root).resolve()
         if not (self.root / "index.html").is_file():
@@ -122,6 +127,7 @@ class App:
         self._app_session_token: str = secrets.token_hex(8)
         self.enable_comments = bool(enable_comments)
         self.username = username
+        self.max_comments = max_comments
         self.view_class = view
         www = self.root / "www"
         self.shiny = _ShinyApp(

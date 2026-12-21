@@ -348,6 +348,7 @@ export class ShidashiComments {
       capture_tables: true,
       exclude_selectors: [],
       max_html_chars: 20000,
+      max_comments: 40,
       ignore_editable: true,
     };
     this._tags = [];
@@ -438,6 +439,15 @@ export class ShidashiComments {
     }
   }
 
+  _normalizeMaxComments(val, fallback = 40) {
+    if (val === undefined || val === null || val === '') return fallback;
+    const n = Number(val);
+    if (!Number.isFinite(n)) return n === Infinity ? 0 : fallback;
+    if (n === 0) return 0; // 0 = unlimited
+    if (n < 0) return fallback;
+    return Math.max(1, Math.floor(n));
+  }
+
   configure(params = {}) {
     const enable = params.enabled !== false;
     this._config = {
@@ -449,6 +459,7 @@ export class ShidashiComments {
         ? params.exclude_selectors
         : [],
       max_html_chars: Number(params.max_html_chars) || 20000,
+      max_comments: this._normalizeMaxComments(params.max_comments, 40),
       ignore_editable: params.ignore_editable !== false,
     };
 
@@ -473,6 +484,12 @@ export class ShidashiComments {
 
   sync(params = {}) {
     this._applyRegistryMetadata(params);
+    if (params.max_comments !== undefined) {
+      this._config.max_comments = this._normalizeMaxComments(
+        params.max_comments,
+        this._config.max_comments
+      );
+    }
     if (typeof params.screenshot_url_base === 'string' && params.screenshot_url_base) {
       this._screenshotUrlBase = params.screenshot_url_base;
     }
@@ -1776,10 +1793,14 @@ export class ShidashiComments {
       !!(window.CSS && window.CSS.highlights && typeof window.Highlight === 'function');
 
     // Show page highlights & pins for Open comments in the current module
+    const maxComments = this._config.max_comments > 0 ? this._config.max_comments : Infinity;
+    let rendered = 0;
     for (const summary of this._comments) {
+      if (rendered >= maxComments) break;
       if (summary.archived || !this._isSameModule(summary)) continue;
       const located = this._locateCommentAnchor(summary);
       if (!located) continue;
+      rendered += 1;
 
       if (located.kind === 'range' && useHighlightApi) {
         rangesForHighlightApi.push(located.range);
@@ -2021,8 +2042,11 @@ export class ShidashiComments {
       return;
     }
 
+    const maxComments = this._config.max_comments > 0 ? this._config.max_comments : Infinity;
+    const visible = items.length > maxComments ? items.slice(0, maxComments) : items;
+
     listEl.innerHTML = '';
-    for (const c of items) {
+    for (const c of visible) {
       const card = document.createElement('div');
       card.className = `shidashi-comment-card${c.archived ? ' is-archived' : ''}`;
       card.dataset.commentId = c.id;
@@ -2033,6 +2057,13 @@ export class ShidashiComments {
         this._renderPanelCardView(card, c);
       }
       listEl.appendChild(card);
+    }
+
+    if (items.length > visible.length) {
+      const notice = document.createElement('div');
+      notice.className = 'shidashi-comments-truncated';
+      notice.textContent = `Showing latest ${visible.length} of ${items.length} comments — use search or tags to narrow results.`;
+      listEl.appendChild(notice);
     }
   }
 

@@ -775,3 +775,152 @@ def test_comments_enabled_respects_app_flag_and_modules_yaml(make_template):
     assert len(configs_off) == 1
     assert configs_off[0]["enabled"] is False
     assert (root / "comments").resolve() not in app_off._comment_stores
+
+
+def test_wildcard_state_key_and_max_comments(make_template, tmp_path: Path):
+    root = make_template(
+        {
+            "modules.yaml": (
+                "modules:\n"
+                "  mod_a:\n"
+                "    label: Module A\n"
+                "  summary_mod:\n"
+                "    label: Summary\n"
+                "  dyn_mod:\n"
+                "    label: Dynamic\n"
+            ),
+            "modules/mod_a/module.py": (
+                "from shiny import module, ui\n"
+                "@module.ui\ndef module_ui():\n    return ui.div()\n"
+                "@module.server\ndef module_server(input, output, session):\n    pass\n"
+            ),
+            "modules/summary_mod/module.py": (
+                "from shiny import module, ui\n"
+                "@module.ui\ndef module_ui():\n    return ui.div()\n"
+                "@module.server\ndef module_server(input, output, session):\n    pass\n"
+            ),
+            "modules/dyn_mod/module.py": (
+                "from shiny import module, ui\n"
+                "@module.ui\ndef module_ui():\n    return ui.div()\n"
+                "@module.server\ndef module_server(input, output, session):\n    pass\n"
+            ),
+        },
+    )
+    storage_dir = tmp_path / "comments"
+
+    # Default max_comments is 40
+    app_default = shidashi.App(root, username="alice")
+    sess_a, conn_a = make_session(app_default, "module=mod_a&shared_id=abc")
+    scoped_a = sess_a.make_scope("mod_a")
+    sess_a.input[ResolvedId("mod_a-subject")]._set("sub-01")
+    run_in_session(
+        scoped_a,
+        lambda: shidashi.enable_comments(
+            state_key=lambda s: {"subject": s.input["subject"]()},
+            storage_path=storage_dir,
+            inject=False,
+        ),
+    )
+    cfg_a = custom(conn_a, "shidashi.comments_config")[-1]
+    assert cfg_a["max_comments"] == 40
+
+    run_in_session(
+        scoped_a,
+        lambda: _action_input(scoped_a)._set(
+            {
+                "action": "add",
+                "comment": "Sub-01 note",
+                "tags": ["sub01"],
+                "selection": {"mode": "element", "text": "A1", "html": "<div>A1</div>", "markdown": "A1"},
+                "shiny_elements": {"inputs": [], "outputs": []},
+            }
+        ),
+    )
+
+    run_in_session(scoped_a, lambda: sess_a.input[ResolvedId("mod_a-subject")]._set("sub-02"))
+    run_in_session(
+        scoped_a,
+        lambda: _action_input(scoped_a)._set(
+            {
+                "action": "add",
+                "comment": "Sub-02 note",
+                "tags": ["sub02"],
+                "selection": {"mode": "element", "text": "A2", "html": "<div>A2</div>", "markdown": "A2"},
+                "shiny_elements": {"inputs": [], "outputs": []},
+            }
+        ),
+    )
+
+    with reactive.isolate():
+        assert len(shidashi.get_comments(session=scoped_a)) == 1
+        assert len(shidashi.get_comments(session=scoped_a, digest="*")) == 2
+
+    # Summary module with wildcard state_key="*" (and custom max_comments=15) sees all digests
+    app_custom = shidashi.App(root, username="alice", max_comments=15)
+    sess_meta, conn_meta = make_session(app_custom, "module=summary_mod&shared_id=abc")
+    scoped_meta = sess_meta.make_scope("summary_mod")
+    run_in_session(
+        scoped_meta,
+        lambda: shidashi.enable_comments(
+            state_key="*",
+            storage_path=storage_dir,
+            inject=False,
+        ),
+    )
+    cfg_meta = custom(conn_meta, "shidashi.comments_config")[-1]
+    assert cfg_meta["digest"] == "*"
+    assert cfg_meta["max_comments"] == 15
+    assert len(cfg_meta["comments"]) == 2
+
+    # Comment added inside wildcard module stores digest="*" without leaking into mod_a
+    run_in_session(
+        scoped_meta,
+        lambda: _action_input(scoped_meta)._set(
+            {
+                "action": "add",
+                "comment": "Meta-analysis summary note",
+                "tags": ["meta"],
+                "selection": {"mode": "element", "text": "Meta", "html": "<div>Meta</div>", "markdown": "Meta"},
+                "shiny_elements": {"inputs": [], "outputs": []},
+            }
+        ),
+    )
+    with reactive.isolate():
+        meta_all = shidashi.get_comments(session=scoped_meta)
+        assert len(meta_all) == 3
+        own = [c for c in meta_all if c.module_id == "summary_mod"]
+        assert len(own) == 1
+        assert own[0].digest == "*"
+        # Reload mod_a store to ensure "*" comment does not leak into sub-02 filter
+        mod_a_store = shidashi._comments._session_state(scoped_a)
+        assert mod_a_store is not None
+        mod_a_store.store.reload()
+        assert len(shidashi.get_comments(session=scoped_a)) == 1
+
+    # Dynamic callable returning float("nan") / ... switches to wildcard cleanly
+    sess_dyn, _ = make_session(app_custom, "module=dyn_mod&shared_id=abc")
+    scoped_dyn = sess_dyn.make_scope("dyn_mod")
+    sess_dyn.input[ResolvedId("dyn_mod-mode")]._set("single")
+    sess_dyn.input[ResolvedId("dyn_mod-subject")]._set("sub-01")
+    run_in_session(
+        scoped_dyn,
+        lambda: shidashi.enable_comments(
+            state_key=lambda s: float("nan")
+            if s.input["mode"]() == "all"
+            else {"subject": s.input["subject"]()},
+            storage_path=storage_dir,
+            inject=False,
+        ),
+    )
+    with reactive.isolate():
+        assert len(shidashi.get_comments(session=scoped_dyn)) == 1
+
+    run_in_session(scoped_dyn, lambda: sess_dyn.input[ResolvedId("dyn_mod-mode")]._set("all"))
+    with reactive.isolate():
+        assert len(shidashi.get_comments(session=scoped_dyn)) == 3
+
+    # max_comments=0 means unlimited; negative/NaN falls back to 40
+    assert shidashi._comments._resolve_max_comments_value(0) == 0
+    assert shidashi._comments._resolve_max_comments_value(float("inf")) == 0
+    assert shidashi._comments._resolve_max_comments_value(-5) == 40
+    assert shidashi._comments._resolve_max_comments_value(float("nan")) == 40

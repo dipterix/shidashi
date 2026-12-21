@@ -72,10 +72,12 @@ Merged with any tags already saved on disk.}
 
 \item{state_key}{optional Shiny \code{\link[shiny]{reactive}()} expression
 or function \code{function()} / \code{function(session)} returning a state
-object (for example \code{list(subject = input$subject)}). Its value is
-hashed via \code{\link[digest]{digest}()} to scope visible comments to
-matching application states. Defaults to \code{NULL}, which uses
-\code{digest::digest(list())}.}
+object (for example \code{list(subject = input$subject)}), or \code{NA}.
+Its value is hashed via \code{\link[digest]{digest}()} to scope visible
+comments to matching application states. Defaults to \code{NULL}, which
+uses \code{digest::digest(list())}. Pass \code{NA} (or return \code{NA}
+from a reactive) as a wildcard filter that matches comments with any
+digest.}
 
 \item{context}{optional module/developer context written into
 \file{context.md}. May be a character string (Markdown), a named list, or
@@ -129,8 +131,8 @@ invoked after \code{"add"}, \code{"update"}, or \code{"delete"}.}
 running outside a \pkg{shidashi} template.}
 
 \item{digest}{optional state digest filter for \code{get_comments()};
-defaults to the active session's current state digest, or pass \code{"all"}
-to include all digests.}
+defaults to the active session's current state digest, or pass \code{NA} /
+\code{"all"} to include all digests.}
 
 \item{archived}{optional logical filter for \code{get_comments()}
 (\code{FALSE} for Open comments only, \code{TRUE} for Archived only,
@@ -165,10 +167,16 @@ demand.
 Comments are filtered automatically by the \code{\link[digest]{digest}()}
 hash of \code{state_key} (defaulting to \code{digest::digest(list())}),
 sharing comments across modules that produce the same state digest (include
-\code{module_id} in \code{state_key} to isolate per module). Cross-module
-comments only allow editing the comment text and tags (never re-capturing
-screenshots or inputs). Comments created during the
-current application launch (matching the token created by
+\code{module_id} in \code{state_key} to isolate per module). Passing
+\code{state_key = NA} (or a reactive returning \code{NA}) acts as a wildcard
+filter that shows comments from all digests (useful for summary or
+meta-analysis modules). Cross-module comments only allow editing the comment
+text and tags (never re-capturing screenshots or inputs). Comments created
+during the current application launch (matching the token created by
 \code{\link{init_app}()}) appear as \emph{Open}; comments from previous
-launches automatically appear as \emph{Archived}.
+launches automatically appear as \emph{Archived}. To prevent overcrowded UIs,
+the comments panel and page overlays show at most
+\code{template_settings$get("max_comments", 40L)} comments by default (set
+\code{template_settings$set(max_comments = ...)} to change, or \code{Inf} for
+unlimited).
 }
