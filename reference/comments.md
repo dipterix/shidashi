@@ -17,13 +17,19 @@ Comments are filtered automatically by the
 [`digest()`](https://eddelbuettel.github.io/digest/man/digest.html) hash
 of `state_key` (defaulting to `digest::digest(list())`), sharing
 comments across modules that produce the same state digest (include
-`module_id` in `state_key` to isolate per module). Cross-module comments
-only allow editing the comment text and tags (never re-capturing
-screenshots or inputs). Comments created during the current application
-launch (matching the token created by
+`module_id` in `state_key` to isolate per module). Passing
+`state_key = NA` (or a reactive returning `NA`) acts as a wildcard
+filter that shows comments from all digests (useful for summary or
+meta-analysis modules). Cross-module comments only allow editing the
+comment text and tags (never re-capturing screenshots or inputs).
+Comments created during the current application launch (matching the
+token created by
 [`init_app()`](https://dipterix.org/shidashi/reference/init_app.md))
 appear as *Open*; comments from previous launches automatically appear
-as *Archived*.
+as *Archived*. To prevent overcrowded UIs, the comments panel and page
+overlays show at most `template_settings$get("max_comments", 40L)`
+comments by default (set `template_settings$set(max_comments = ...)` to
+change, or `Inf` for unlimited).
 
 ## Usage
 
@@ -102,11 +108,13 @@ add_comment_tags(
   optional Shiny
   [`reactive()`](https://rdrr.io/pkg/shiny/man/reactive.html) expression
   or function `function()` / `function(session)` returning a state
-  object (for example `list(subject = input$subject)`). Its value is
-  hashed via
+  object (for example `list(subject = input$subject)`), or `NA`. Its
+  value is hashed via
   [`digest()`](https://eddelbuettel.github.io/digest/man/digest.html) to
   scope visible comments to matching application states. Defaults to
-  `NULL`, which uses `digest::digest(list())`.
+  `NULL`, which uses `digest::digest(list())`. Pass `NA` (or return `NA`
+  from a reactive) as a wildcard filter that matches comments with any
+  digest.
 
 - context:
 
@@ -190,8 +198,8 @@ add_comment_tags(
 - digest:
 
   optional state digest filter for `get_comments()`; defaults to the
-  active session's current state digest, or pass `"all"` to include all
-  digests.
+  active session's current state digest, or pass `NA` / `"all"` to
+  include all digests.
 
 - archived:
 

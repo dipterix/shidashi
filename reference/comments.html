@@ -14,12 +14,18 @@ demand.
 Comments are filtered automatically by the digest()
 hash of state_key (defaulting to digest::digest(list())),
 sharing comments across modules that produce the same state digest (include
-module_id in state_key to isolate per module). Cross-module
-comments only allow editing the comment text and tags (never re-capturing
-screenshots or inputs). Comments created during the
-current application launch (matching the token created by
+module_id in state_key to isolate per module). Passing
+state_key = NA (or a reactive returning NA) acts as a wildcard
+filter that shows comments from all digests (useful for summary or
+meta-analysis modules). Cross-module comments only allow editing the comment
+text and tags (never re-capturing screenshots or inputs). Comments created
+during the current application launch (matching the token created by
 init_app()) appear as Open; comments from previous
-launches automatically appear as Archived."><meta property="og:description" content="Enables interactive, selection-based commenting and tagging on a Shiny
+launches automatically appear as Archived. To prevent overcrowded UIs,
+the comments panel and page overlays show at most
+template_settings$get(&quot;max_comments&quot;, 40L) comments by default (set
+template_settings$set(max_comments = ...) to change, or Inf for
+unlimited)."><meta property="og:description" content="Enables interactive, selection-based commenting and tagging on a Shiny
 session (inside a shidashi dashboard module or any standalone Shiny
 app). Users can select text or pick any visible widget, table, plot, or
 threeBrain WebGL2/WebGPU canvas, click the floating &amp;#8220;Comment&amp;#8221;
@@ -34,12 +40,18 @@ demand.
 Comments are filtered automatically by the digest()
 hash of state_key (defaulting to digest::digest(list())),
 sharing comments across modules that produce the same state digest (include
-module_id in state_key to isolate per module). Cross-module
-comments only allow editing the comment text and tags (never re-capturing
-screenshots or inputs). Comments created during the
-current application launch (matching the token created by
+module_id in state_key to isolate per module). Passing
+state_key = NA (or a reactive returning NA) acts as a wildcard
+filter that shows comments from all digests (useful for summary or
+meta-analysis modules). Cross-module comments only allow editing the comment
+text and tags (never re-capturing screenshots or inputs). Comments created
+during the current application launch (matching the token created by
 init_app()) appear as Open; comments from previous
-launches automatically appear as Archived."></head><body>
+launches automatically appear as Archived. To prevent overcrowded UIs,
+the comments panel and page overlays show at most
+template_settings$get(&quot;max_comments&quot;, 40L) comments by default (set
+template_settings$set(max_comments = ...) to change, or Inf for
+unlimited)."></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
 
 
@@ -89,12 +101,18 @@ demand.</p>
 <p>Comments are filtered automatically by the <code><a href="https://eddelbuettel.github.io/digest/man/digest.html" class="external-link">digest()</a></code>
 hash of <code>state_key</code> (defaulting to <code>digest::digest(list())</code>),
 sharing comments across modules that produce the same state digest (include
-<code>module_id</code> in <code>state_key</code> to isolate per module). Cross-module
-comments only allow editing the comment text and tags (never re-capturing
-screenshots or inputs). Comments created during the
-current application launch (matching the token created by
+<code>module_id</code> in <code>state_key</code> to isolate per module). Passing
+<code>state_key = NA</code> (or a reactive returning <code>NA</code>) acts as a wildcard
+filter that shows comments from all digests (useful for summary or
+meta-analysis modules). Cross-module comments only allow editing the comment
+text and tags (never re-capturing screenshots or inputs). Comments created
+during the current application launch (matching the token created by
 <code><a href="init_app.html">init_app()</a></code>) appear as <em>Open</em>; comments from previous
-launches automatically appear as <em>Archived</em>.</p>
+launches automatically appear as <em>Archived</em>. To prevent overcrowded UIs,
+the comments panel and page overlays show at most
+<code>template_settings$get("max_comments", 40L)</code> comments by default (set
+<code>template_settings$set(max_comments = ...)</code> to change, or <code>Inf</code> for
+unlimited).</p>
     </div>
 
     <div class="section level2">
@@ -173,10 +191,12 @@ Merged with any tags already saved on disk.</p></dd>
 <dt id="arg-state-key">state_key<a class="anchor" aria-label="anchor" href="#arg-state-key"></a></dt>
 <dd><p>optional Shiny <code><a href="https://rdrr.io/pkg/shiny/man/reactive.html" class="external-link">reactive()</a></code> expression
 or function <code>function()</code> / <code>function(session)</code> returning a state
-object (for example <code>list(subject = input$subject)</code>). Its value is
-hashed via <code><a href="https://eddelbuettel.github.io/digest/man/digest.html" class="external-link">digest()</a></code> to scope visible comments to
-matching application states. Defaults to <code>NULL</code>, which uses
-<code>digest::digest(list())</code>.</p></dd>
+object (for example <code>list(subject = input$subject)</code>), or <code>NA</code>.
+Its value is hashed via <code><a href="https://eddelbuettel.github.io/digest/man/digest.html" class="external-link">digest()</a></code> to scope visible
+comments to matching application states. Defaults to <code>NULL</code>, which
+uses <code>digest::digest(list())</code>. Pass <code>NA</code> (or return <code>NA</code>
+from a reactive) as a wildcard filter that matches comments with any
+digest.</p></dd>
 
 
 <dt id="arg-context">context<a class="anchor" aria-label="anchor" href="#arg-context"></a></dt>
@@ -258,8 +278,8 @@ running outside a <span class="pkg">shidashi</span> template.</p></dd>
 
 <dt id="arg-digest">digest<a class="anchor" aria-label="anchor" href="#arg-digest"></a></dt>
 <dd><p>optional state digest filter for <code>get_comments()</code>;
-defaults to the active session's current state digest, or pass <code>"all"</code>
-to include all digests.</p></dd>
+defaults to the active session's current state digest, or pass <code>NA</code> /
+<code>"all"</code> to include all digests.</p></dd>
 
 
 <dt id="arg-archived">archived<a class="anchor" aria-label="anchor" href="#arg-archived"></a></dt>
