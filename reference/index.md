@@ -69,7 +69,8 @@
 - [`comment_store()`](https://dipterix.org/shidashi/reference/comment_store.md)
   : Create or Open a Disk-Backed Comment Store
 
-- [`enable_comments()`](https://dipterix.org/shidashi/reference/comments.md)
+- [`comments_enabled()`](https://dipterix.org/shidashi/reference/comments.md)
+  [`enable_comments()`](https://dipterix.org/shidashi/reference/comments.md)
   [`disable_comments()`](https://dipterix.org/shidashi/reference/comments.md)
   [`get_comments()`](https://dipterix.org/shidashi/reference/comments.md)
   [`read_comment()`](https://dipterix.org/shidashi/reference/comments.md)

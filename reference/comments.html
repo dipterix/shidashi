@@ -5,23 +5,41 @@ app). Users can select text or pick any visible widget, table, plot, or
 threeBrain WebGL2/WebGPU canvas, click the floating &amp;#8220;Comment&amp;#8221;
 button, enter feedback, and choose or create tags.
 Each comment is stored on disk as a self-contained folder under
-modules/{module_id}/comments/comment-{yymmddTHHMMSS}-{rand4}/
-(or comments/ in standalone apps) containing context.md,
-content.html, content.md, screenshot.png, visible
-figure attachments (figures/), visible tables (tables/), and
-meta.json. Only lightweight summaries are kept in memory, and users
-can edit and re-save comments in the UI at any time."><meta property="og:description" content="Enables interactive, selection-based commenting and tagging on a Shiny
+comments/comment-{yymmddTHHMMSS}-{rand4}/ at the application root
+containing context.md, content.html, content.md,
+screenshot.png, visible figure attachments (figures/), visible
+tables (tables/), and meta.json. Only lightweight summaries
+are kept in memory, and screenshots are streamed directly from disk on
+demand.
+Comments are filtered automatically by the digest()
+hash of state_key (defaulting to digest::digest(list())),
+sharing comments across modules that produce the same state digest (include
+module_id in state_key to isolate per module). Cross-module
+comments only allow editing the comment text and tags (never re-capturing
+screenshots or inputs). Comments created during the
+current application launch (matching the token created by
+init_app()) appear as Open; comments from previous
+launches automatically appear as Archived."><meta property="og:description" content="Enables interactive, selection-based commenting and tagging on a Shiny
 session (inside a shidashi dashboard module or any standalone Shiny
 app). Users can select text or pick any visible widget, table, plot, or
 threeBrain WebGL2/WebGPU canvas, click the floating &amp;#8220;Comment&amp;#8221;
 button, enter feedback, and choose or create tags.
 Each comment is stored on disk as a self-contained folder under
-modules/{module_id}/comments/comment-{yymmddTHHMMSS}-{rand4}/
-(or comments/ in standalone apps) containing context.md,
-content.html, content.md, screenshot.png, visible
-figure attachments (figures/), visible tables (tables/), and
-meta.json. Only lightweight summaries are kept in memory, and users
-can edit and re-save comments in the UI at any time."></head><body>
+comments/comment-{yymmddTHHMMSS}-{rand4}/ at the application root
+containing context.md, content.html, content.md,
+screenshot.png, visible figure attachments (figures/), visible
+tables (tables/), and meta.json. Only lightweight summaries
+are kept in memory, and screenshots are streamed directly from disk on
+demand.
+Comments are filtered automatically by the digest()
+hash of state_key (defaulting to digest::digest(list())),
+sharing comments across modules that produce the same state digest (include
+module_id in state_key to isolate per module). Cross-module
+comments only allow editing the comment text and tags (never re-capturing
+screenshots or inputs). Comments created during the
+current application launch (matching the token created by
+init_app()) appear as Open; comments from previous
+launches automatically appear as Archived."></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
 
 
@@ -29,7 +47,7 @@ can edit and re-save comments in the UI at any time."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">shidashi</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.1.1</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.3.1.2</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -62,22 +80,39 @@ app). Users can select text or pick any visible widget, table, plot, or
 <span class="pkg">threeBrain</span> WebGL2/WebGPU canvas, click the floating “Comment”
 button, enter feedback, and choose or create tags.</p>
 <p>Each comment is stored on disk as a self-contained folder under
-<code class="file">modules/{module_id}/comments/comment-{yymmddTHHMMSS}-{rand4}/</code>
-(or <code class="file">comments/</code> in standalone apps) containing <code class="file">context.md</code>,
-<code class="file">content.html</code>, <code class="file">content.md</code>, <code class="file">screenshot.png</code>, visible
-figure attachments (<code class="file">figures/</code>), visible tables (<code class="file">tables/</code>), and
-<code class="file">meta.json</code>. Only lightweight summaries are kept in memory, and users
-can edit and re-save comments in the UI at any time.</p>
+<code class="file">comments/comment-{yymmddTHHMMSS}-{rand4}/</code> at the application root
+containing <code class="file">context.md</code>, <code class="file">content.html</code>, <code class="file">content.md</code>,
+<code class="file">screenshot.png</code>, visible figure attachments (<code class="file">figures/</code>), visible
+tables (<code class="file">tables/</code>), and <code class="file">meta.json</code>. Only lightweight summaries
+are kept in memory, and screenshots are streamed directly from disk on
+demand.</p>
+<p>Comments are filtered automatically by the <code><a href="https://eddelbuettel.github.io/digest/man/digest.html" class="external-link">digest()</a></code>
+hash of <code>state_key</code> (defaulting to <code>digest::digest(list())</code>),
+sharing comments across modules that produce the same state digest (include
+<code>module_id</code> in <code>state_key</code> to isolate per module). Cross-module
+comments only allow editing the comment text and tags (never re-capturing
+screenshots or inputs). Comments created during the
+current application launch (matching the token created by
+<code><a href="init_app.html">init_app()</a></code>) appear as <em>Open</em>; comments from previous
+launches automatically appear as <em>Archived</em>.</p>
     </div>
 
     <div class="section level2">
     <h2 id="ref-usage">Usage<a class="anchor" aria-label="anchor" href="#ref-usage"></a></h2>
-    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">enable_comments</span><span class="op">(</span></span>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">comments_enabled</span><span class="op">(</span></span>
+<span>  session <span class="op">=</span> <span class="fu">shiny</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/shiny/man/domains.html" class="external-link">getDefaultReactiveDomain</a></span><span class="op">(</span><span class="op">)</span>,</span>
+<span>  module_id <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  root_path <span class="op">=</span> <span class="cn">NULL</span></span>
+<span><span class="op">)</span></span>
+<span></span>
+<span><span class="fu">enable_comments</span><span class="op">(</span></span>
 <span>  session <span class="op">=</span> <span class="fu">shiny</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/shiny/man/domains.html" class="external-link">getDefaultReactiveDomain</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  tags <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/character.html" class="external-link">character</a></span><span class="op">(</span><span class="op">)</span>,</span>
+<span>  state_key <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  context <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  storage_path <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  store <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  enabled <span class="op">=</span> <span class="fu">comments_enabled</span><span class="op">(</span>session <span class="op">=</span> <span class="va">session</span><span class="op">)</span>,</span>
 <span>  capture_screenshot <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  capture_images <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  capture_tables <span class="op">=</span> <span class="cn">TRUE</span>,</span>
@@ -95,7 +130,8 @@ can edit and re-save comments in the UI at any time.</p>
 <span>  session <span class="op">=</span> <span class="fu">shiny</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/shiny/man/domains.html" class="external-link">getDefaultReactiveDomain</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  module_id <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  tags <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  status <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  digest <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  archived <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  store <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span>
 <span></span>
@@ -119,9 +155,28 @@ can edit and re-save comments in the UI at any time.</p>
 <code><a href="https://rdrr.io/pkg/shiny/man/domains.html" class="external-link">shiny::getDefaultReactiveDomain()</a></code>).</p></dd>
 
 
+<dt id="arg-module-id">module_id<a class="anchor" aria-label="anchor" href="#arg-module-id"></a></dt>
+<dd><p>optional module ID filter for <code>get_comments()</code> or
+target module for <code>comments_enabled()</code>. In <code>get_comments()</code>,
+<code>NULL</code> (default) or <code>"all"</code> includes comments from all modules.</p></dd>
+
+
+<dt id="arg-root-path">root_path<a class="anchor" aria-label="anchor" href="#arg-root-path"></a></dt>
+<dd><p>optional project root path for <code>comments_enabled()</code>.</p></dd>
+
+
 <dt id="arg-tags">tags<a class="anchor" aria-label="anchor" href="#arg-tags"></a></dt>
 <dd><p>character vector of preset tags shown in the tag selector.
 Merged with any tags already saved on disk.</p></dd>
+
+
+<dt id="arg-state-key">state_key<a class="anchor" aria-label="anchor" href="#arg-state-key"></a></dt>
+<dd><p>optional Shiny <code><a href="https://rdrr.io/pkg/shiny/man/reactive.html" class="external-link">reactive()</a></code> expression
+or function <code>function()</code> / <code>function(session)</code> returning a state
+object (for example <code>list(subject = input$subject)</code>). Its value is
+hashed via <code><a href="https://eddelbuettel.github.io/digest/man/digest.html" class="external-link">digest()</a></code> to scope visible comments to
+matching application states. Defaults to <code>NULL</code>, which uses
+<code>digest::digest(list())</code>.</p></dd>
 
 
 <dt id="arg-context">context<a class="anchor" aria-label="anchor" href="#arg-context"></a></dt>
@@ -133,13 +188,22 @@ when a comment is created.</p></dd>
 
 <dt id="arg-storage-path">storage_path<a class="anchor" aria-label="anchor" href="#arg-storage-path"></a></dt>
 <dd><p>optional directory path where <code class="file">comment-*/</code> folders
-are saved. Defaults to <code class="file">modules/{module_id}/comments</code> inside a
-<span class="pkg">shidashi</span> module, or <code class="file">comments</code> in the working directory for
+are saved. Defaults to <code class="file">comments</code> inside the <span class="pkg">shidashi</span>
+application root, or <code class="file">comments</code> in the working directory for
 standalone Shiny apps.</p></dd>
 
 
 <dt id="arg-store">store<a class="anchor" aria-label="anchor" href="#arg-store"></a></dt>
 <dd><p>optional <code><a href="comment_store.html">comment_store()</a></code> object to reuse directly.</p></dd>
+
+
+<dt id="arg-enabled">enabled<a class="anchor" aria-label="anchor" href="#arg-enabled"></a></dt>
+<dd><p>logical; whether comments are enabled for this session.
+Defaults to <code>comments_enabled(session = session)</code>, which honors
+<code>template_settings$get("enable_comments", TRUE)</code> and per-module
+<code>enable_comments: no</code> overrides in <code class="file">modules.yaml</code>. When
+<code>FALSE</code>, commenting is disabled on the session without initializing
+storage or observers.</p></dd>
 
 
 <dt id="arg-capture-screenshot">capture_screenshot<a class="anchor" aria-label="anchor" href="#arg-capture-screenshot"></a></dt>
@@ -192,8 +256,16 @@ invoked after <code>"add"</code>, <code>"update"</code>, or <code>"delete"</code
 running outside a <span class="pkg">shidashi</span> template.</p></dd>
 
 
-<dt id="arg-module-id-status">module_id, status<a class="anchor" aria-label="anchor" href="#arg-module-id-status"></a></dt>
-<dd><p>optional filters for <code>get_comments()</code>.</p></dd>
+<dt id="arg-digest">digest<a class="anchor" aria-label="anchor" href="#arg-digest"></a></dt>
+<dd><p>optional state digest filter for <code>get_comments()</code>;
+defaults to the active session's current state digest, or pass <code>"all"</code>
+to include all digests.</p></dd>
+
+
+<dt id="arg-archived">archived<a class="anchor" aria-label="anchor" href="#arg-archived"></a></dt>
+<dd><p>optional logical filter for <code>get_comments()</code>
+(<code>FALSE</code> for Open comments only, <code>TRUE</code> for Archived only,
+<code>NULL</code> for both).</p></dd>
 
 
 <dt id="arg-id">id<a class="anchor" aria-label="anchor" href="#arg-id"></a></dt>
@@ -202,11 +274,13 @@ running outside a <span class="pkg">shidashi</span> template.</p></dd>
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p><code>enable_comments</code> returns the active <code>shidashi_comment_store</code>
-invisibly. <code>get_comments</code> returns a list of lightweight comment
-summaries (reactive). <code>read_comment</code> loads the full record and file
-contents from disk for a single comment ID. <code>get_comment_tags</code> returns
-the character vector of available tags (reactive).</p>
+    <p><code>comments_enabled</code> returns <code>TRUE</code> or <code>FALSE</code>.
+<code>enable_comments</code> returns the active <code>shidashi_comment_store</code>
+invisibly (or <code>NULL</code> invisibly when <code>enabled</code> is <code>FALSE</code>).
+<code>get_comments</code> returns a list of lightweight comment summaries
+(reactive). <code>read_comment</code> loads the full record and file contents from
+disk for a single comment ID. <code>get_comment_tags</code> returns the character
+vector of available tags (reactive).</p>
     </div>
 
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

@@ -13,8 +13,7 @@ render(
   launch_browser = TRUE,
   as_job = TRUE,
   test_mode = getOption("shiny.testmode", FALSE),
-  server_name = "shidashi",
-  enable_comments = FALSE
+  server_name = "shidashi"
 )
 ```
 
@@ -57,13 +56,6 @@ render(
 - server_name:
 
   server name to show in the `MCP` route
-
-- enable_comments:
-
-  logical; if `TRUE`, automatically enables UI selection commenting and
-  tagging on every module page via
-  [`enable_comments()`](https://dipterix.org/shidashi/reference/comments.md).
-  Default is `FALSE`.
 
 ## Value
 
