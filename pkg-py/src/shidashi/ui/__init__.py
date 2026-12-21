@@ -1,5 +1,6 @@
 """Components for shidashi dashboards."""
 
+from .._comments import use_comments
 from ._boxes import AccordionItem, accordion, accordion_item, flip_box, info_box
 from ._card import (
     card,
@@ -36,4 +37,5 @@ __all__ = (
     "info_box",
     "output_clipboard",
     "output_progress",
+    "use_comments",
 )

@@ -10,6 +10,18 @@ pair.
 
 from . import ui
 from ._app import App, effect, run_module
+from ._comments import (
+    CommentRecord,
+    CommentStore,
+    CommentSummary,
+    add_comment_tags,
+    disable_comments,
+    enable_comments,
+    get_comment_tags,
+    get_comments,
+    read_comment,
+    use_comments,
+)
 from ._events import (
     SessionEntry,
     current_module,
@@ -51,11 +63,15 @@ __version__ = "0.1.0.dev0"
 
 __all__ = (
     "App",
+    "CommentRecord",
+    "CommentStore",
+    "CommentSummary",
     "SessionEntry",
     "ShinyProgress",
     "View",
     "accordion_operate",
     "add_class",
+    "add_comment_tags",
     "builtin_template",
     "card2_close",
     "card2_open",
@@ -66,17 +82,22 @@ __all__ = (
     "card_tabset_remove",
     "clear_notifications",
     "current_module",
+    "disable_comments",
     "disable_recalculate_badge",
     "drawer_close",
     "drawer_open",
     "drawer_toggle",
     "effect",
+    "enable_comments",
     "enable_recalculate_badge",
     "fire_event",
     "flip",
+    "get_comment_tags",
+    "get_comments",
     "get_event",
     "get_theme",
     "open_url",
+    "read_comment",
     "register_session",
     "remove_class",
     "render_clipboard",
@@ -87,4 +108,5 @@ __all__ = (
     "shiny_progress",
     "show_notification",
     "ui",
+    "use_comments",
 )

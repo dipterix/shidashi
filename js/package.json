@@ -12,7 +12,8 @@
   },
   "dependencies": {
     "bootstrap": "^5.3.3",
-    "clipboard": "^2.0.11"
+    "clipboard": "^2.0.11",
+    "modern-screenshot": "^4.7.0"
   },
   "devDependencies": {
     "esbuild": "^0.27.2",

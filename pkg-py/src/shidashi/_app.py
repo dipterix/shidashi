@@ -28,6 +28,8 @@ from shiny.types import (
 from starlette.requests import Request
 from starlette.types import Receive, Scope, Send
 
+from ._comments import CommentStore
+from ._comments import enable_comments as _enable_comments
 from ._events import SessionEntry, register_session
 from ._modules import import_module, module_dirs, parse_query
 from ._notification import show_notification
@@ -71,6 +73,11 @@ class App:
         The app's server function. It should call ``shidashi.run_module(session)``
         to start the server of the module the page shows; without one, the app
         does only that.
+    enable_comments
+        When ``True``, ``shidashi.run_module()`` automatically enables UI
+        selection commenting and tagging on every module page (R:
+        ``shidashi::render(..., enable_comments = TRUE)``). Default is
+        ``False``.
 
     Attributes
     ----------
@@ -93,6 +100,7 @@ class App:
         *,
         view: type[View] = View,
         server: ServerFunction | None = None,
+        enable_comments: bool = False,
     ) -> None:
         self.root = Path(root).resolve()
         if not (self.root / "index.html").is_file():
@@ -103,6 +111,9 @@ class App:
         self.templates = Templates(self.root)
         # The open pages, by root session id (see _events.py)
         self._sessions: dict[str, SessionEntry] = {}
+        # Disk-backed UI comment stores, by normalized comments directory (see _comments.py)
+        self._comment_stores: dict[Path, CommentStore] = {}
+        self.enable_comments = bool(enable_comments)
         self.view_class = view
         www = self.root / "www"
         self.shiny = _ShinyApp(
@@ -214,8 +225,11 @@ def run_module(session: Session) -> None:
         return
     with session_context(session):
         # R: load_module() registers the module's session before its server
-        register_session(session.make_scope(module_id))
+        scoped = session.make_scope(module_id)
+        register_session(scoped)
         _default_drawer(module_id)
+        if app.shidashi.enable_comments:
+            _enable_comments(session=scoped)
         if (root / "modules" / module_id / "module.py").is_file():
             try:
                 import_module(root, module_id).module_server(module_id)

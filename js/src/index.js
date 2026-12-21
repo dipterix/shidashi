@@ -12,6 +12,13 @@ import { IFrameManager } from './iframe-manager.js';
 import { Sidebar } from './sidebar.js';
 import { registerOutputBindings } from './output-bindings.js';
 import { getConversationMarkdown, injectCodeCopyButtons, showToast } from './chat-helpers.js';
+import { ShidashiComments } from './comments.js';
+import {
+  captureCanvas,
+  captureSVG,
+  isGPUCanvas,
+  readCanvas,
+} from './dom-capture.js';
 
 // ============================================================================
 // Shidashi Main Class
@@ -37,6 +44,7 @@ class ShidashiApp {
     this.sidebar = null;
     this.iframeManager = null;
     this._toastCounter = 0;
+    this._comments = new ShidashiComments(this);
   }
 
   // ---------- Shiny helper ----------
@@ -1019,186 +1027,31 @@ class ShidashiApp {
   }
 
   /**
-   * Whether `canvas` draws with WebGL or WebGPU. `getContext()` returns null
-   * for a type other than the one a canvas already has, so a canvas with a
-   * context is left as it is (the types are asked in `_readCanvas`'s order).
+   * Whether `canvas` draws with WebGL or WebGPU. Delegated to dom-capture.js.
    */
   _isGPUCanvas(canvas) {
-    for (const type of ['webgl2', 'webgl', 'webgpu']) {
-      try {
-        if (canvas.getContext(type)) return true;
-      } catch (e) {
-        // e.g. a canvas whose control was transferred to an OffscreenCanvas
-      }
-    }
-    return false;
+    return isGPUCanvas(canvas);
   }
 
   /**
-   * Capture a <canvas> element as a data URL (async).
-   * The threeBrain viewer draws only when something changes, and a copy of a
-   * WebGPU canvas taken outside the frame that drew it can be blank
-   * (Chromium) or out of date. So for a WebGL/WebGPU canvas inside a viewer,
-   * one `viewerApp.captureOnce` event goes to the viewer's wrapper
-   * (`.threejs-brain-canvas`) with an empty object as `detail`: the viewer
-   * draws a frame, adds `{ canvas, dataURI }` (a PNG data URL) to
-   * `detail.views` for each view it drew, and sets `detail.dataURI`. If the
-   * viewer has not answered after three animation frames, or has no picture
-   * of this canvas, or for any other canvas, the canvas is read directly in
-   * that frame. A page that runs no animation frames (a background tab) is
-   * read after 0.5 s, with a note added to `notes`. Resolves to null when
-   * capture is not possible (e.g. tainted canvas).
+   * Capture a <canvas> element as a data URL (async). Delegated to dom-capture.js.
    */
   _captureCanvas(canvas, notes = []) {
-    let request = null;
-    const wrapper = canvas.closest('.threejs-brain-canvas');
-    if (wrapper && this._isGPUCanvas(canvas)) {
-      request = {};
-      wrapper.dispatchEvent(new CustomEvent('viewerApp.captureOnce', { detail: request }));
-    }
-    const answered = () => !!request && typeof request.dataURI === 'string' &&
-      request.dataURI.startsWith('data:image/');
-    const picture = () => {
-      if (!answered() || !Array.isArray(request.views)) return null;
-      const view = request.views.find((v) => v && v.canvas === canvas);
-      if (!view || typeof view.dataURI !== 'string' ||
-          !view.dataURI.startsWith('data:image/')) return null;
-      return view.dataURI;
-    };
-    return new Promise((resolve) => {
-      let done = false;
-      let frames = 0;
-      let frame = null;
-      let timer = null;
-      const finish = (inFrame) => {
-        if (done) return;
-        done = true;
-        cancelAnimationFrame(frame);
-        clearTimeout(timer);
-        const dataUrl = picture();
-        if (dataUrl) {
-          resolve(dataUrl);
-          return;
-        }
-        if (!inFrame) {
-          notes.push('The page drew no animation frame for this image (e.g. it is in a background browser tab), so the canvas may be blank or out of date.');
-        }
-        resolve(this._readCanvas(canvas));
-      };
-      const onFrame = () => {
-        frames++;
-        if (!request || answered() || frames >= 3) {
-          finish(true);
-          return;
-        }
-        frame = requestAnimationFrame(onFrame);
-      };
-      frame = requestAnimationFrame(onFrame);
-      timer = setTimeout(() => finish(false), 500);
-    });
+    return captureCanvas(canvas, notes);
   }
 
   /**
-   * Read a <canvas> element as a data URL, now.
-   * Handles WebGL canvases whose drawing buffer may have been cleared
-   * after compositing (preserveDrawingBuffer === false) by reading
-   * pixels directly via gl.readPixels and compositing onto a 2D canvas.
-   * Returns null when capture is not possible (e.g. tainted canvas).
+   * Read a <canvas> element as a data URL, now. Delegated to dom-capture.js.
    */
   _readCanvas(canvas) {
-    // Try the fast path first – works for 2D and WebGL with preserveDrawingBuffer
-    try {
-      const url = canvas.toDataURL('image/png');
-      // A blank WebGL canvas still returns a valid data-url but the
-      // base64 payload is very short (transparent 1×1 is ~100 chars).
-      // If the payload looks substantial, trust it.
-      const payload = url.split(',')[1] || '';
-      if (payload.length > 200) return url;
-    } catch (e) {
-      // Tainted – cannot capture at all
-      return null;
-    }
-
-    // Attempt WebGL readPixels capture
-    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
-    if (!gl) {
-      // It is a 2D canvas whose toDataURL already succeeded above
-      try { return canvas.toDataURL('image/png'); } catch (e) { return null; }
-    }
-
-    try {
-      const w = canvas.width;
-      const h = canvas.height;
-      const pixels = new Uint8Array(w * h * 4);
-      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-
-      // gl.readPixels returns rows bottom-to-top; flip vertically
-      const tmp = new Uint8Array(w * 4);
-      for (let row = 0; row < Math.floor(h / 2); row++) {
-        const topOffset = row * w * 4;
-        const botOffset = (h - row - 1) * w * 4;
-        tmp.set(pixels.subarray(topOffset, topOffset + w * 4));
-        pixels.copyWithin(topOffset, botOffset, botOffset + w * 4);
-        pixels.set(tmp, botOffset);
-      }
-
-      // Paint onto an offscreen 2D canvas and export
-      const c2d = document.createElement('canvas');
-      c2d.width = w;
-      c2d.height = h;
-      const ctx = c2d.getContext('2d');
-      const imageData = ctx.createImageData(w, h);
-      imageData.data.set(pixels);
-      ctx.putImageData(imageData, 0, 0);
-      return c2d.toDataURL('image/png');
-    } catch (e) {
-      return null;
-    }
+    return readCanvas(canvas);
   }
 
   /**
-   * Capture an <svg> element as a PNG data URL (async).
-   * Serialises the SVG, draws it onto an offscreen canvas via Image,
-   * and resolves with the PNG data URL. Returns a Promise.
-   * Resolves to null if capture fails.
+   * Capture an <svg> element as a PNG data URL (async). Delegated to dom-capture.js.
    */
   _captureSVG(svgEl) {
-    return new Promise((resolve) => {
-      try {
-        const clone = svgEl.cloneNode(true);
-        clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
-
-        const w = svgEl.clientWidth  || parseInt(svgEl.getAttribute('width'))  || 400;
-        const h = svgEl.clientHeight || parseInt(svgEl.getAttribute('height')) || 300;
-        clone.setAttribute('width', w);
-        clone.setAttribute('height', h);
-
-        const svgString = new XMLSerializer().serializeToString(clone);
-        const dataUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgString);
-
-        const img = new Image();
-        img.onload = () => {
-          try {
-            const scale = 2;
-            const canvas = document.createElement('canvas');
-            canvas.width = w * scale;
-            canvas.height = h * scale;
-            const ctx = canvas.getContext('2d');
-            ctx.scale(scale, scale);
-            ctx.fillStyle = '#ffffff';
-            ctx.fillRect(0, 0, w, h);
-            ctx.drawImage(img, 0, 0, w, h);
-            resolve(canvas.toDataURL('image/png'));
-          } catch (e) {
-            resolve(null);
-          }
-        };
-        img.onerror = () => resolve(null);
-        img.src = dataUrl;
-      } catch (e) {
-        resolve(null);
-      }
-    });
+    return captureSVG(svgEl);
   }
 
   /**
@@ -2439,6 +2292,16 @@ class ShidashiApp {
         });
       });
       observer.observe(chatContainer, { childList: true, subtree: true });
+    });
+
+    // --- UI Commenting & Tagging handlers ---
+
+    this.shinyHandler('comments_config', (params) => {
+      this._comments.configure(params || {});
+    });
+
+    this.shinyHandler('comments_sync', (params) => {
+      this._comments.sync(params || {});
     });
   }
 }

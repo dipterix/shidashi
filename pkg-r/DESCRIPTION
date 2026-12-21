@@ -16,7 +16,8 @@ Authors@R: c(
     person(family = "Twitter, Inc", role = "cph", comment = "Bootstrap library"),
     person("Ivan", "Sagalaev", role = c("ctb", "cph"), comment = "highlight.js library"),
     person("Rene", "Haas", role = c("ctb", "cph"), comment = "OverlayScrollbars library"),
-    person("Zeno", "Rocha", role = c("ctb", "cph"), comment = "Clipboard.js library")
+    person("Zeno", "Rocha", role = c("ctb", "cph"), comment = "Clipboard.js library"),
+    person(family = "modern-screenshot contributors", role = c("cph"), comment = "modern-screenshot library")
     )
 Description: A template dashboard system with AI agent integrated. 
     Comes with default themes that can be customized. 

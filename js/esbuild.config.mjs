@@ -11,6 +11,8 @@ const buildOptions = {
   entryPoints: [
     path.resolve(__dirname, 'src/index.js'),
     path.resolve(__dirname, 'src/shidashi.scss'),
+    path.resolve(__dirname, 'src/comments-standalone.js'),
+    path.resolve(__dirname, 'src/comments-standalone.scss'),
   ],
   bundle: true,
   // Not committed: sync.mjs copies the build into the R package, and the

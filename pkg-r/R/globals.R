@@ -96,6 +96,11 @@ init_app <- function(env = parent.frame()) {
     global_env$module_confirmation_policy <- new_fastmap()
   }
 
+  # Disk-backed UI comment stores (normalized comments dir -> comment_store)
+  if (!is_shidashi_fastmap(global_env$comment_stores)) {
+    global_env$comment_stores <- new_fastmap()
+  }
+
   set_shidashi_globals(global_env)
 
   # Generate a shared_id once so that both UI rendering (load_module)

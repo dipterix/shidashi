@@ -13,6 +13,9 @@
 #' expression will execute in a brand new session
 #' @param prelaunch_quoted whether the expression is quoted; default is false
 #' @param server_name server name to show in the \verb{MCP} route
+#' @param enable_comments logical; if \code{TRUE}, automatically enables UI
+#'   selection commenting and tagging on every module page via
+#'   \code{\link{enable_comments}()}. Default is \code{FALSE}.
 #' @return This functions runs a 'shiny' application, and returns the job id
 #' if 'RStudio' is available.
 #'
@@ -33,12 +36,14 @@ render <- function(
   launch_browser = TRUE,
   as_job = TRUE,
   test_mode = getOption("shiny.testmode", FALSE),
-  server_name = "shidashi"
+  server_name = "shidashi",
+  enable_comments = FALSE
 ) {
   if (!dir.exists(root_path)) {
     stop("`root_path` cannot be found: ", root_path)
   }
   root_path <- normalizePath(root_path, mustWork = TRUE, winslash = "/")
+  enable_comments <- isTRUE(enable_comments)
 
   if (!prelaunch_quoted) {
     prelaunch <- substitute(prelaunch)
@@ -65,10 +70,15 @@ render <- function(
   }
 
   # Write template_settings$set into ui.R so shinyAppDir picks up the correct
-  # root_path regardless of working directory or how the app is launched.
+  # root_path and enable_comments setting regardless of working directory or
+  # how the app is launched.
+  enable_comments_str <- if (enable_comments) "TRUE" else "FALSE"
   writeLines(
     c(
-      sprintf('shidashi::template_settings$set("root_path" = "%s")', root_path),
+      sprintf(
+        'shidashi::template_settings$set("root_path" = "%s", "enable_comments" = %s)',
+        root_path, enable_comments_str
+      ),
       "shidashi::adminlte_ui()"
     ),
     file.path(root_path, "ui.R")
@@ -78,7 +88,10 @@ render <- function(
      !rstudioapi::isAvailable(version_needed = "1.4.1717",
                               child_ok = FALSE)) {
 
-    shidashi::template_settings$set("root_path" = root_path)
+    shidashi::template_settings$set(
+      "root_path" = root_path,
+      "enable_comments" = enable_comments
+    )
     eval(prelaunch, envir = new.env(parent = globalenv()))
 
     # Use shinyAppDir so that ui.R / server.R are loaded normally, then
@@ -108,6 +121,10 @@ render <- function(
       'options("crayon.colors" = 256)\n',
       deparse(prelaunch),
       "\n",
+      sprintf(
+        'shidashi::template_settings$set("root_path" = "%s", "enable_comments" = %s)',
+        root_path, enable_comments_str
+      ),
       sprintf(
         "app <- shidashi:::register_mcp_route(shiny::shinyAppDir(\"%s\"), port = %d, appdir = \"%s\", host = \"%s\", server_name = \"%s\")",
         root_path, as.integer(mcp_port), root_path, mcp_host, server_name

@@ -1,0 +1,1491 @@
+# ---- Shiny-injected UI Commenting & Tagging ----
+#
+# Disk-first, self-contained per-comment folders:
+#   modules/{module_id}/comments/comment-{yymmddTHHMMSS}-{rand4}/
+#     context.md       YAML frontmatter + user comment + tags + developer context
+#                      + covered Shiny elements + all inputs + media/table links
+#     content.html     cleaned visible HTML of selected UI range/element
+#     content.md       visible Markdown conversion of selected UI content
+#     screenshot.png   JS visual screenshot of selection (incl. threeBrain GPU)
+#     figures/*.png    visible figure attachments (capture_images = TRUE)
+#     tables/*.csv     visible table attachments (capture_tables = TRUE)
+#     meta.json        structured snapshot for lossless UI re-editing & reload
+#
+# Server RAM holds only lightweight CommentSummary entries; heavy assets live
+# solely on disk and are loaded lazily via `read_comment()`.
+
+COMMENT_ID_PATTERN <- "^comment-[0-9]{6}T[0-9]{6}-[a-z0-9]{4}$"
+
+is_valid_comment_id <- function(id) {
+  is.character(id) &&
+    length(id) == 1L &&
+    !is.na(id) &&
+    grepl(COMMENT_ID_PATTERN, id)
+}
+
+new_comment_id <- function(comments_dir, time = Sys.time()) {
+  stamp <- format(time, "%y%m%dT%H%M%S")
+  alphabet <- c(letters, as.character(0:9))
+  for (attempt in seq_len(32L)) {
+    suffix <- paste(sample(alphabet, 4L, replace = TRUE), collapse = "")
+    id <- sprintf("comment-%s-%s", stamp, suffix)
+    if (!dir.exists(file.path(comments_dir, id))) {
+      return(id)
+    }
+  }
+  stop("Unable to allocate a unique comment ID in ", comments_dir, call. = FALSE)
+}
+
+format_iso_time <- function(time = Sys.time()) {
+  # ISO-8601 with colon in timezone offset (e.g. 2026-12-20T15:39:34-05:00)
+  s <- format(time, "%Y-%m-%dT%H:%M:%S%z")
+  sub("([+-][0-9]{2})([0-9]{2})$", "\\1:\\2", s)
+}
+
+normalize_comment_tags <- function(tags) {
+  if (!length(tags)) {
+    return(character(0))
+  }
+  vals <- as.character(unlist(tags, use.names = FALSE))
+  vals <- trimws(gsub("[[:space:]]+", " ", vals))
+  vals <- vals[!is.na(vals) & nzchar(vals)]
+  vals <- substr(vals, 1L, 64L)
+  if (!length(vals)) {
+    return(character(0))
+  }
+  # Case-insensitive dedup preserving first-seen casing
+  keep <- !duplicated(tolower(vals))
+  vals[keep]
+}
+
+merge_comment_tags <- function(existing, incoming) {
+  normalize_comment_tags(c(existing, incoming))
+}
+
+sanitize_file_stem <- function(x, fallback = "item") {
+  s <- paste(as.character(x %||% ""), collapse = "")
+  s <- gsub("[^a-zA-Z0-9_-]+", "_", s)
+  s <- gsub("^_+|_+$", "", s)
+  s <- substr(s, 1L, 48L)
+  if (!nzchar(s)) fallback else s
+}
+
+write_text_atomic <- function(path, text) {
+  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+  tmp <- paste0(path, ".tmp.", rand_string(6L))
+  con <- file(tmp, open = "wb")
+  ok <- FALSE
+  on.exit({
+    try(close(con), silent = TRUE)
+    if (!ok && file.exists(tmp)) unlink(tmp)
+  }, add = TRUE)
+  writeBin(charToRaw(enc2utf8(paste(text, collapse = "\n"))), con)
+  close(con)
+  ok <- file.rename(tmp, path)
+  if (!ok) {
+    file.copy(tmp, path, overwrite = TRUE)
+    unlink(tmp)
+    ok <- TRUE
+  }
+  invisible(path)
+}
+
+write_bytes_atomic <- function(path, raw_bytes) {
+  dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
+  tmp <- paste0(path, ".tmp.", rand_string(6L))
+  con <- file(tmp, open = "wb")
+  ok <- FALSE
+  on.exit({
+    try(close(con), silent = TRUE)
+    if (!ok && file.exists(tmp)) unlink(tmp)
+  }, add = TRUE)
+  writeBin(raw_bytes, con)
+  close(con)
+  ok <- file.rename(tmp, path)
+  if (!ok) {
+    file.copy(tmp, path, overwrite = TRUE)
+    unlink(tmp)
+    ok <- TRUE
+  }
+  invisible(path)
+}
+
+# RFC 4180 CSV encoder matching Python's csv.writer output
+format_csv_field <- function(val) {
+  s <- enc2utf8(as.character(val %||% ""))
+  if (length(s) != 1L || is.na(s)) s <- ""
+  if (grepl('[,"\r\n]', s)) {
+    paste0('"', gsub('"', '""', s, fixed = TRUE), '"')
+  } else {
+    s
+  }
+}
+
+format_table_csv <- function(headers, rows) {
+  lines <- character(0)
+  if (length(headers)) {
+    lines <- c(lines, paste(vapply(headers, format_csv_field, ""), collapse = ","))
+  }
+  if (length(rows)) {
+    row_lines <- vapply(rows, function(r) {
+      paste(vapply(as.list(r), format_csv_field, ""), collapse = ",")
+    }, "")
+    lines <- c(lines, row_lines)
+  }
+  paste0(paste(lines, collapse = "\n"), "\n")
+}
+
+escape_md_cell <- function(val) {
+  s <- paste(as.character(val %||% ""), collapse = " ")
+  s <- gsub("\r?\n", " ", s)
+  s <- gsub("|", "\\|", s, fixed = TRUE)
+  trimws(s)
+}
+
+format_table_md_preview <- function(headers, rows, max_rows = 20L) {
+  if (!length(headers) && !length(rows)) {
+    return("")
+  }
+  ncol <- max(
+    length(headers),
+    if (length(rows)) max(vapply(rows, length, 0L)) else 0L
+  )
+  if (ncol < 1L) return("")
+  pad <- function(vec) {
+    vals <- vapply(as.list(vec), escape_md_cell, "")
+    if (length(vals) < ncol) {
+      vals <- c(vals, rep("", ncol - length(vals)))
+    }
+    vals[seq_len(ncol)]
+  }
+  hdr <- if (length(headers)) pad(headers) else paste0("Col", seq_len(ncol))
+  sep <- rep("---", ncol)
+  shown_rows <- rows[seq_len(min(length(rows), max_rows))]
+  body <- vapply(shown_rows, function(r) {
+    paste0("| ", paste(pad(r), collapse = " | "), " |")
+  }, "")
+  lines <- c(
+    paste0("| ", paste(hdr, collapse = " | "), " |"),
+    paste0("| ", paste(sep, collapse = " | "), " |"),
+    body
+  )
+  if (length(rows) > max_rows) {
+    lines <- c(lines, sprintf("\n_Showing first %d of %d captured rows._", max_rows, length(rows)))
+  }
+  paste(lines, collapse = "\n")
+}
+
+# ---- Safe JSON normalization for arbitrary R Shiny input values ----
+
+sanitize_for_json <- function(x) {
+  if (is.null(x)) return(NULL)
+  if (is.atomic(x)) {
+    if (inherits(x, c("POSIXt", "Date"))) {
+      return(as.character(x))
+    }
+    if (is.factor(x)) {
+      return(as.character(x))
+    }
+    return(x)
+  }
+  if (is.data.frame(x)) {
+    return(lapply(x, sanitize_for_json))
+  }
+  if (is.list(x)) {
+    return(lapply(x, sanitize_for_json))
+  }
+  paste(utils::capture.output(utils::str(x, max.level = 1L)), collapse = "\n")
+}
+
+# ---- Context.md renderer ----
+
+render_comment_context_md <- function(meta) {
+  # YAML frontmatter (keep compact & machine-parseable)
+  fm <- list(
+    id = meta$id,
+    created_at = meta$created_at,
+    updated_at = meta$updated_at,
+    status = meta$status %||% "open",
+    module_id = meta$context$module_id %||% NULL,
+    module_label = meta$context$module_label %||% NULL,
+    tags = as.list(unname(normalize_comment_tags(meta$tags))),
+    selection_mode = meta$anchor$mode %||% "range",
+    css_selector = meta$anchor$css_selector %||% "",
+    files = drop_null(meta$files)
+  )
+  fm <- drop_null(fm)
+  yaml_text <- trimws(yaml::as.yaml(fm))
+
+  tags <- normalize_comment_tags(meta$tags)
+  tags_line <- if (length(tags)) {
+    paste(sprintf("`%s`", tags), collapse = ", ")
+  } else {
+    "_none_"
+  }
+
+  sections <- c(
+    "---",
+    yaml_text,
+    "---",
+    "",
+    "# User Comment",
+    "",
+    meta$comment %||% "",
+    "",
+    sprintf("**Tags:** %s  ", tags_line),
+    sprintf("**Status:** `%s`", meta$status %||% "open")
+  )
+
+  # Developer context
+  dev_ctx <- meta$developer_context
+  if (is.character(dev_ctx) && length(dev_ctx) && any(nzchar(trimws(dev_ctx)))) {
+    sections <- c(
+      sections,
+      "",
+      "## Module / Developer Context",
+      "",
+      paste(dev_ctx, collapse = "\n")
+    )
+  }
+
+  # Selected UI Content
+  sections <- c(sections, "", "## Selected UI Content", "")
+  if (nzchar(meta$anchor$css_selector %||% "")) {
+    sections <- c(sections, sprintf("- **Selector:** `%s`", meta$anchor$css_selector))
+  }
+  if (nzchar(meta$context$card_title %||% "")) {
+    sections <- c(sections, sprintf("- **Card:** %s", meta$context$card_title))
+  }
+  if (nzchar(meta$context$active_tab %||% "")) {
+    sections <- c(sections, sprintf("- **Active Tab:** %s", meta$context$active_tab))
+  }
+  file_links <- character(0)
+  if (nzchar(meta$files$content_md %||% "")) {
+    file_links <- c(file_links, sprintf("[%s](%s)", meta$files$content_md, meta$files$content_md))
+  }
+  if (nzchar(meta$files$content_html %||% "")) {
+    file_links <- c(file_links, sprintf("[%s](%s)", meta$files$content_html, meta$files$content_html))
+  }
+  if (length(file_links)) {
+    sections <- c(sections, sprintf("- **Content files:** %s", paste(file_links, collapse = " | ")))
+  }
+
+  preview <- trimws(meta$selection_preview %||% "")
+  if (nzchar(preview)) {
+    quoted <- paste0("> ", gsub("\r?\n", "\n> ", preview))
+    sections <- c(sections, "", quoted)
+  }
+
+  if (nzchar(meta$files$screenshot %||% "")) {
+    sections <- c(
+      sections,
+      "",
+      sprintf("![Selection screenshot](%s)", meta$files$screenshot)
+    )
+  }
+
+  # Attached figures
+  fig_files <- as.character(unlist(meta$files$figures %||% list()))
+  if (length(fig_files)) {
+    sections <- c(sections, "", "### Attached Figures (Visible)", "")
+    for (f in fig_files) {
+      sections <- c(sections, sprintf("- ![%s](%s)", basename(f), f))
+    }
+  }
+
+  # Attached tables
+  tbl_previews <- meta$table_previews %||% list()
+  if (length(tbl_previews)) {
+    sections <- c(sections, "", "### Attached Tables (Visible)", "")
+    for (tp in tbl_previews) {
+      sections <- c(
+        sections,
+        sprintf(
+          "- [%s](%s) (%s rows \u00d7 %s cols)",
+          basename(tp$file), tp$file,
+          as.character(tp$total_rows %||% "?"),
+          as.character(tp$total_cols %||% "?")
+        )
+      )
+      if (nzchar(tp$markdown_preview %||% "")) {
+        sections <- c(sections, "", tp$markdown_preview, "")
+      }
+    }
+  }
+
+  # Covered Shiny Elements
+  cov_inputs <- meta$shiny_elements$inputs %||% list()
+  cov_outputs <- meta$shiny_elements$outputs %||% list()
+  sections <- c(sections, "", "## Covered Shiny Elements")
+
+  if (length(cov_inputs)) {
+    sections <- c(
+      sections,
+      "",
+      "### Inputs",
+      "",
+      "| Input ID | DOM ID | Label | Binding | Value | Description |",
+      "|---|---|---|---|---|---|"
+    )
+    for (inp in cov_inputs) {
+      val_json <- tryCatch(
+        as.character(jsonlite::toJSON(inp$value, auto_unbox = TRUE, null = "null", force = TRUE)),
+        error = function(e) ""
+      )
+      if (nchar(val_json) > 120L) {
+        val_json <- paste0(substr(val_json, 1L, 117L), "...")
+      }
+      sections <- c(sections, sprintf(
+        "| `%s` | `%s` | %s | `%s` | `%s` | %s |",
+        escape_md_cell(inp$input_id %||% ""),
+        escape_md_cell(inp$dom_id %||% ""),
+        escape_md_cell(inp$label %||% ""),
+        escape_md_cell(inp$binding %||% ""),
+        escape_md_cell(val_json),
+        escape_md_cell(inp$description %||% "")
+      ))
+    }
+  }
+
+  if (length(cov_outputs)) {
+    sections <- c(
+      sections,
+      "",
+      "### Outputs",
+      "",
+      "| Output ID | DOM ID | Binding | Relation | Status | Description |",
+      "|---|---|---|---|---|---|"
+    )
+    for (out in cov_outputs) {
+      st <- if (isTRUE(out$has_error)) {
+        "error"
+      } else if (isTRUE(out$recalculating)) {
+        "recalculating"
+      } else {
+        "ready"
+      }
+      sections <- c(sections, sprintf(
+        "| `%s` | `%s` | `%s` | %s | %s | %s |",
+        escape_md_cell(out$output_id %||% ""),
+        escape_md_cell(out$dom_id %||% ""),
+        escape_md_cell(out$binding %||% ""),
+        escape_md_cell(out$relation %||% ""),
+        st,
+        escape_md_cell(out$description %||% "")
+      ))
+    }
+  }
+
+  if (!length(cov_inputs) && !length(cov_outputs)) {
+    sections <- c(sections, "", "_No Shiny inputs or outputs were covered by this selection._")
+  }
+
+  # All Shiny Inputs snapshot
+  sections <- c(sections, "", "## All Shiny Inputs", "")
+  all_inputs <- meta$inputs %||% structure(list(), names = character(0))
+  inputs_json <- tryCatch(
+    as.character(jsonlite::toJSON(all_inputs, auto_unbox = TRUE, null = "null",
+                                  pretty = TRUE, force = TRUE)),
+    error = function(e) "{}"
+  )
+  sections <- c(sections, "```json", inputs_json, "```")
+
+  if (length(meta$extra_root_inputs)) {
+    extra_json <- tryCatch(
+      as.character(jsonlite::toJSON(meta$extra_root_inputs, auto_unbox = TRUE,
+                                    null = "null", pretty = TRUE, force = TRUE)),
+      error = function(e) "{}"
+    )
+    sections <- c(
+      sections,
+      "",
+      "### Additional Page-Level Inputs",
+      "",
+      "```json",
+      extra_json,
+      "```"
+    )
+  }
+
+  paste0(paste(sections, collapse = "\n"), "\n")
+}
+
+# ---- Lightweight summary builder (kept in memory & synced to browser) ----
+
+make_comment_summary <- function(meta, comment_dir) {
+  cov_in <- vapply(
+    meta$shiny_elements$inputs %||% list(),
+    function(x) as.character(x$input_id %||% x$dom_id %||% ""),
+    ""
+  )
+  cov_in <- unique(cov_in[nzchar(cov_in)])
+
+  cov_out <- vapply(
+    meta$shiny_elements$outputs %||% list(),
+    function(x) as.character(x$output_id %||% x$dom_id %||% ""),
+    ""
+  )
+  cov_out <- unique(cov_out[nzchar(cov_out)])
+
+  fig_files <- as.character(unlist(meta$files$figures %||% list()))
+  tbl_files <- as.character(unlist(meta$files$tables %||% list()))
+
+  list(
+    id = meta$id,
+    path = comment_dir,
+    created_at = meta$created_at,
+    updated_at = meta$updated_at,
+    status = meta$status %||% "open",
+    comment = meta$comment %||% "",
+    tags = normalize_comment_tags(meta$tags),
+    module_id = meta$context$module_id %||% NULL,
+    selection_preview = meta$selection_preview %||% "",
+    anchor = meta$anchor %||% list(),
+    covered_input_ids = cov_in,
+    covered_output_ids = cov_out,
+    has_screenshot = isTRUE(nzchar(meta$files$screenshot %||% "")),
+    figure_count = length(fig_files),
+    table_count = length(tbl_files)
+  )
+}
+
+summary_to_wire <- function(s) {
+  list(
+    id = s$id,
+    created_at = s$created_at,
+    updated_at = s$updated_at,
+    status = s$status %||% "open",
+    comment = s$comment %||% "",
+    tags = as.list(unname(normalize_comment_tags(s$tags))),
+    module_id = s$module_id,
+    selection_preview = s$selection_preview %||% "",
+    anchor = s$anchor %||% list(),
+    covered_input_ids = as.list(unname(as.character(s$covered_input_ids %||% character(0)))),
+    covered_output_ids = as.list(unname(as.character(s$covered_output_ids %||% character(0)))),
+    has_screenshot = isTRUE(s$has_screenshot),
+    figure_count = as.integer(s$figure_count %||% 0L),
+    table_count = as.integer(s$table_count %||% 0L)
+  )
+}
+
+# ---- Session / input inspection helpers ----
+
+resolve_session_module_id <- function(session) {
+  if (is.null(session)) return(NULL)
+  ns_val <- tryCatch(session$ns(NULL), error = function(e) NULL)
+  if (is.character(ns_val) && length(ns_val) == 1L && nzchar(ns_val)) {
+    return(ns_val)
+  }
+  query_str <- tryCatch(
+    shiny::isolate(session$clientData$url_search),
+    error = function(e) NULL
+  )
+  if (is.character(query_str) && length(query_str) == 1L && nzchar(query_str)) {
+    parsed <- shiny::parseQueryString(query_str)
+    if (is.character(parsed$module) && length(parsed$module) == 1L && nzchar(parsed$module)) {
+      return(parsed$module)
+    }
+  }
+  NULL
+}
+
+resolve_comments_dir <- function(storage_path = NULL, session = NULL) {
+  if (length(storage_path) == 1L && is.character(storage_path) &&
+      !is.na(storage_path) && nzchar(storage_path)) {
+    return(normalizePath(storage_path, mustWork = FALSE))
+  }
+  module_id <- resolve_session_module_id(session)
+  if (length(module_id) == 1L && nzchar(module_id) &&
+      !is.null(get_shidashi_globals())) {
+    root <- tryCatch(template_root(), error = function(e) NULL)
+    if (length(root) == 1L && nzchar(root)) {
+      mod_dir <- file.path(root, "modules", module_id)
+      if (dir.exists(mod_dir)) {
+        return(normalizePath(file.path(mod_dir, "comments"), mustWork = FALSE))
+      }
+    }
+  }
+  normalizePath(file.path(getwd(), "comments"), mustWork = FALSE)
+}
+
+snapshot_session_inputs <- function(session, exclude_inputs = character(),
+                                    password_dom_ids = character()) {
+  ns_name <- tryCatch(session$ns(NULL), error = function(e) "")
+  ns_prefix <- if (is.character(ns_name) && length(ns_name) == 1L && nzchar(ns_name)) {
+    paste0(ns_name, "-")
+  } else {
+    ""
+  }
+
+  exclude_set <- unique(c(
+    as.character(exclude_inputs),
+    as.character(password_dom_ids),
+    if (nzchar(ns_prefix)) sub(paste0("^", ns_prefix), "", as.character(password_dom_ids))
+  ))
+  exclude_set <- exclude_set[!is.na(exclude_set) & nzchar(exclude_set)]
+
+  is_excluded <- function(nm) {
+    startsWith(nm, "@") ||
+      startsWith(nm, ".clientdata_") ||
+      nm %in% exclude_set ||
+      (nzchar(ns_prefix) && paste0(ns_prefix, nm) %in% exclude_set)
+  }
+
+  mod_inputs <- tryCatch(
+    shiny::isolate(shiny::reactiveValuesToList(session$input)),
+    error = function(e) list()
+  )
+  if (length(mod_inputs)) {
+    nms <- names(mod_inputs)
+    keep <- !vapply(nms, is_excluded, FALSE)
+    mod_inputs <- lapply(mod_inputs[keep], sanitize_for_json)
+  } else {
+    mod_inputs <- structure(list(), names = character(0))
+  }
+
+  # Also capture any root-scope inputs outside this module namespace
+  extra_root <- list()
+  root_session <- tryCatch(session$rootScope(), error = function(e) session)
+  if (!is.null(root_session) && !identical(root_session, session)) {
+    root_all <- tryCatch(
+      shiny::isolate(shiny::reactiveValuesToList(root_session$input)),
+      error = function(e) list()
+    )
+    if (length(root_all)) {
+      rnms <- names(root_all)
+      already_in_mod <- if (nzchar(ns_prefix)) startsWith(rnms, ns_prefix) else rep(TRUE, length(rnms))
+      keep_root <- !already_in_mod & !vapply(rnms, is_excluded, FALSE)
+      if (any(keep_root)) {
+        extra_root <- lapply(root_all[keep_root], sanitize_for_json)
+      }
+    }
+  }
+
+  list(
+    inputs = mod_inputs,
+    extra_root_inputs = extra_root,
+    ns_prefix = ns_prefix,
+    exclude_set = exclude_set
+  )
+}
+
+evaluate_developer_context <- function(context_opt, session) {
+  if (is.null(context_opt)) return(NULL)
+  val <- if (is.function(context_opt)) {
+    tryCatch(
+      shiny::isolate({
+        fmls <- names(formals(context_opt))
+        if (length(fmls) == 0L) {
+          context_opt()
+        } else {
+          context_opt(session)
+        }
+      }),
+      error = function(e) {
+        sprintf("_Developer context callback failed: %s_", conditionMessage(e))
+      }
+    )
+  } else {
+    context_opt
+  }
+  if (is.null(val)) return(NULL)
+  if (is.character(val)) {
+    txt <- trimws(paste(val, collapse = "\n"))
+    return(if (nzchar(txt)) txt else NULL)
+  }
+  if (is.list(val)) {
+    lines <- vapply(names(val) %||% seq_along(val), function(k) {
+      v <- val[[k]]
+      v_str <- if (is.atomic(v)) paste(as.character(v), collapse = ", ") else
+        as.character(jsonlite::toJSON(sanitize_for_json(v), auto_unbox = TRUE, force = TRUE))
+      sprintf("- **%s:** %s", k, v_str)
+    }, "")
+    return(paste(lines, collapse = "\n"))
+  }
+  as.character(val)[1L]
+}
+
+enrich_covered_elements <- function(raw_shiny_elements, input_snap, module_id) {
+  ns_prefix <- input_snap$ns_prefix
+  strip_ns <- function(dom_id) {
+    dom_id <- as.character(dom_id %||% "")
+    if (nzchar(ns_prefix) && startsWith(dom_id, ns_prefix)) {
+      substr(dom_id, nchar(ns_prefix) + 1L, nchar(dom_id))
+    } else {
+      dom_id
+    }
+  }
+
+  # Optional R MCP input/output spec enrichment (when registered)
+  input_specs <- NULL
+  output_specs <- NULL
+  if (length(module_id) == 1L && nzchar(module_id) && !is.null(get_shidashi_globals())) {
+    input_specs <- tryCatch(globals_get_module_input_specs(module_id), error = function(e) NULL)
+    output_specs <- tryCatch(globals_get_module_output_specs(module_id), error = function(e) NULL)
+  }
+
+  raw_inputs <- raw_shiny_elements$inputs %||% list()
+  if (is.data.frame(raw_inputs)) {
+    raw_inputs <- lapply(seq_len(nrow(raw_inputs)), function(i) as.list(raw_inputs[i, , drop = FALSE]))
+  }
+  inputs_out <- lapply(raw_inputs, function(item) {
+    dom_id <- as.character(item$dom_id %||% "")
+    input_id <- strip_ns(dom_id)
+    is_pwd <- isTRUE(item$is_password) ||
+      dom_id %in% input_snap$exclude_set ||
+      input_id %in% input_snap$exclude_set
+
+    val <- if (is_pwd) {
+      "[redacted]"
+    } else if (input_id %in% names(input_snap$inputs)) {
+      input_snap$inputs[[input_id]]
+    } else if (dom_id %in% names(input_snap$extra_root_inputs)) {
+      input_snap$extra_root_inputs[[dom_id]]
+    } else {
+      NULL
+    }
+
+    spec <- if (!is.null(input_specs) && nzchar(input_id) && input_specs$has(input_id)) {
+      as.list(input_specs$get(input_id))
+    } else {
+      NULL
+    }
+
+    drop_null(list(
+      dom_id = dom_id,
+      input_id = input_id,
+      relation = as.character(item$relation %||% "intersects"),
+      binding = as.character(item$binding %||% ""),
+      tag_name = as.character(item$tag_name %||% ""),
+      label = as.character(item$label %||% ""),
+      css_selector = as.character(item$css_selector %||% ""),
+      value = val,
+      description = if (!is.null(spec)) as.character(spec$description %||% "") else NULL,
+      hint = if (!is.null(spec)) as.character(spec$hint %||% "") else NULL
+    ))
+  })
+
+  raw_outputs <- raw_shiny_elements$outputs %||% list()
+  if (is.data.frame(raw_outputs)) {
+    raw_outputs <- lapply(seq_len(nrow(raw_outputs)), function(i) as.list(raw_outputs[i, , drop = FALSE]))
+  }
+  outputs_out <- lapply(raw_outputs, function(item) {
+    dom_id <- as.character(item$dom_id %||% "")
+    output_id <- strip_ns(dom_id)
+    spec <- if (!is.null(output_specs) && nzchar(output_id) && output_specs$has(output_id)) {
+      as.list(output_specs$get(output_id))
+    } else {
+      NULL
+    }
+
+    drop_null(list(
+      dom_id = dom_id,
+      output_id = output_id,
+      relation = as.character(item$relation %||% "intersects"),
+      binding = as.character(item$binding %||% ""),
+      tag_name = as.character(item$tag_name %||% ""),
+      css_selector = as.character(item$css_selector %||% ""),
+      text_preview = as.character(item$text_preview %||% ""),
+      recalculating = isTRUE(item$recalculating),
+      has_error = isTRUE(item$has_error),
+      description = if (!is.null(spec)) as.character(spec$description %||% "") else NULL
+    ))
+  })
+
+  list(inputs = inputs_out, outputs = outputs_out)
+}
+
+# ---- Disk-backed CommentStore ----
+
+#' Create or Open a Disk-Backed Comment Store
+#'
+#' @description
+#' Creates a lightweight, reactive store backed by self-contained comment
+#' folders under \code{path}
+#' (\file{comment-\{yymmddTHHMMSS\}-\{rand4\}/}). Only lightweight comment
+#' summaries are kept in memory; full HTML, Markdown, screenshots, figure
+#' attachments, table CSVs, and input snapshots remain on disk.
+#'
+#' @param path character string; directory where \file{comment-*/} folders
+#'   and \file{tags.json} are stored.
+#' @param tags character vector of preset tags to make available in the UI.
+#' @return A \code{shidashi_comment_store} environment.
+#' @export
+comment_store <- function(path, tags = character()) {
+  if (!is.character(path) || length(path) != 1L || is.na(path) || !nzchar(path)) {
+    stop("`path` must be a non-empty directory path.", call. = FALSE)
+  }
+  store <- new.env(parent = emptyenv())
+  store$path <- normalizePath(path, mustWork = FALSE)
+  store$summaries <- new_fastmap()
+  store$tags <- normalize_comment_tags(tags)
+  store$version <- shiny::reactiveVal(0L)
+  store$sessions <- new_fastmap()
+
+  save_tags_disk <- function() {
+    dir.create(store$path, recursive = TRUE, showWarnings = FALSE)
+    tags_path <- file.path(store$path, "tags.json")
+    json <- jsonlite::toJSON(
+      list(tags = as.list(unname(store$tags))),
+      auto_unbox = TRUE, pretty = TRUE
+    )
+    write_text_atomic(tags_path, as.character(json))
+  }
+
+  load_one_summary <- function(comment_dir) {
+    meta_path <- file.path(comment_dir, "meta.json")
+    meta <- NULL
+    if (file.exists(meta_path)) {
+      meta <- tryCatch(
+        jsonlite::fromJSON(meta_path, simplifyVector = FALSE),
+        error = function(e) NULL
+      )
+    }
+    if (!is.list(meta)) {
+      # Fallback: parse YAML frontmatter from context.md
+      ctx_path <- file.path(comment_dir, "context.md")
+      if (file.exists(ctx_path)) {
+        lines <- tryCatch(readLines(ctx_path, n = 80L, warn = FALSE), error = function(e) character(0))
+        delim <- which(trimws(lines) == "---")
+        if (length(delim) >= 2L) {
+          fm <- tryCatch(
+            yaml::yaml.load(paste(lines[(delim[1L] + 1L):(delim[2L] - 1L)], collapse = "\n")),
+            error = function(e) NULL
+          )
+          if (is.list(fm)) {
+            meta <- list(
+              id = fm$id %||% basename(comment_dir),
+              created_at = fm$created_at %||% "",
+              updated_at = fm$updated_at %||% fm$created_at %||% "",
+              status = fm$status %||% "open",
+              comment = "",
+              tags = fm$tags %||% list(),
+              context = list(module_id = fm$module_id),
+              anchor = list(mode = fm$selection_mode %||% "range", css_selector = fm$css_selector %||% ""),
+              files = fm$files %||% list()
+            )
+          }
+        }
+      }
+    }
+    if (!is.list(meta) || !is_valid_comment_id(meta$id %||% basename(comment_dir))) {
+      return(NULL)
+    }
+    meta$id <- meta$id %||% basename(comment_dir)
+    make_comment_summary(meta, comment_dir)
+  }
+
+  store$reload <- function() {
+    store$summaries$reset()
+    loaded_tags <- store$tags
+    if (dir.exists(store$path)) {
+      tags_path <- file.path(store$path, "tags.json")
+      if (file.exists(tags_path)) {
+        tj <- tryCatch(jsonlite::fromJSON(tags_path, simplifyVector = FALSE), error = function(e) NULL)
+        if (is.list(tj) && length(tj$tags)) {
+          loaded_tags <- merge_comment_tags(loaded_tags, tj$tags)
+        }
+      }
+      dirs <- sort(list.dirs(store$path, full.names = TRUE, recursive = FALSE), decreasing = TRUE)
+      for (d in dirs) {
+        bn <- basename(d)
+        if (!is_valid_comment_id(bn)) next
+        s <- load_one_summary(d)
+        if (!is.null(s)) {
+          store$summaries$set(s$id, s)
+          loaded_tags <- merge_comment_tags(loaded_tags, s$tags)
+        }
+      }
+    }
+    store$tags <- loaded_tags
+    invisible(store)
+  }
+
+  store$list_summaries <- function(module_id = NULL, tags = NULL, status = NULL) {
+    items <- store$summaries$as_list()
+    if (!length(items)) return(list())
+    # Sort newest first by created_at / id
+    ord <- order(vapply(items, function(x) as.character(x$created_at %||% x$id), ""), decreasing = TRUE)
+    items <- unname(items[ord])
+
+    if (length(module_id) == 1L && nzchar(module_id)) {
+      items <- Filter(function(x) identical(x$module_id, module_id), items)
+    }
+    if (length(status) == 1L && nzchar(status) && !identical(status, "all")) {
+      items <- Filter(function(x) identical(x$status, status), items)
+    }
+    if (length(tags)) {
+      want <- tolower(normalize_comment_tags(tags))
+      items <- Filter(function(x) any(tolower(x$tags) %in% want), items)
+    }
+    items
+  }
+
+  store$broadcast_sync <- function() {
+    wire_comments <- lapply(store$list_summaries(), summary_to_wire)
+    payload <- list(
+      tags = as.list(unname(store$tags)),
+      comments = wire_comments
+    )
+    for (tok in store$sessions$keys()) {
+      sess <- store$sessions$get(tok)
+      closed <- tryCatch(isTRUE(sess$isClosed()), error = function(e) TRUE)
+      if (closed) {
+        store$sessions$remove(tok)
+        next
+      }
+      tryCatch(
+        sess$sendCustomMessage("shidashi.comments_sync", payload),
+        error = function(e) {}
+      )
+    }
+    invisible()
+  }
+
+  store$bump <- function() {
+    store$version(shiny::isolate(store$version()) + 1L)
+  }
+
+  store$add_tags <- function(new_tags) {
+    merged <- merge_comment_tags(store$tags, new_tags)
+    if (!identical(merged, store$tags)) {
+      store$tags <- merged
+      if (dir.exists(store$path)) {
+        save_tags_disk()
+      }
+      store$bump()
+      store$broadcast_sync()
+    }
+    invisible(store$tags)
+  }
+
+  store$add <- function(payload, session, opts = list()) {
+    now <- Sys.time()
+    now_iso <- format_iso_time(now)
+    dir.create(store$path, recursive = TRUE, showWarnings = FALSE)
+    id <- new_comment_id(store$path, time = now)
+    comment_dir <- file.path(store$path, id)
+    dir.create(comment_dir, recursive = TRUE, showWarnings = FALSE)
+
+    comment_text <- trimws(paste(as.character(payload$comment %||% ""), collapse = "\n"))
+    tags <- normalize_comment_tags(payload$tags)
+    status <- if (identical(payload$status, "resolved")) "resolved" else "open"
+
+    module_id <- resolve_session_module_id(session)
+    mod_info <- if (length(module_id) == 1L && nzchar(module_id)) {
+      tryCatch(current_module(session = session), error = function(e) NULL)
+    } else {
+      NULL
+    }
+
+    pwd_ids <- as.character(unlist(payload$password_input_ids %||% list()))
+    input_snap <- snapshot_session_inputs(
+      session = session,
+      exclude_inputs = opts$exclude_inputs %||% character(),
+      password_dom_ids = pwd_ids
+    )
+    covered <- enrich_covered_elements(
+      raw_shiny_elements = payload$shiny_elements %||% list(),
+      input_snap = input_snap,
+      module_id = module_id
+    )
+    dev_ctx <- evaluate_developer_context(opts$context, session)
+
+    sel <- payload$selection %||% list()
+    sel_text <- as.character(sel$text %||% "")
+    sel_html <- as.character(sel$html %||% "")
+    sel_md <- as.character(sel$markdown %||% "")
+
+    files_manifest <- list(meta = "meta.json")
+
+    if (nzchar(sel_html)) {
+      write_text_atomic(file.path(comment_dir, "content.html"), sel_html)
+      files_manifest$content_html <- "content.html"
+    }
+    if (nzchar(sel_md)) {
+      write_text_atomic(file.path(comment_dir, "content.md"), sel_md)
+      files_manifest$content_md <- "content.md"
+    }
+
+    # Write selection screenshot.png
+    shot <- payload$screenshot
+    if (is.list(shot) && is.character(shot$data_base64) &&
+        length(shot$data_base64) == 1L && nzchar(shot$data_base64)) {
+      raw_shot <- tryCatch(jsonlite::base64_dec(shot$data_base64), error = function(e) NULL)
+      if (is.raw(raw_shot) && length(raw_shot) > 0L) {
+        write_bytes_atomic(file.path(comment_dir, "screenshot.png"), raw_shot)
+        files_manifest$screenshot <- "screenshot.png"
+      }
+    }
+
+    # Write visible figure attachments into figures/
+    raw_figs <- payload$figures %||% list()
+    fig_files <- character(0)
+    if (length(raw_figs)) {
+      for (i in seq_along(raw_figs)) {
+        fig <- raw_figs[[i]]
+        if (!is.list(fig) || !is.character(fig$data_base64) || !nzchar(fig$data_base64)) next
+        raw_bytes <- tryCatch(jsonlite::base64_dec(fig$data_base64), error = function(e) NULL)
+        if (!is.raw(raw_bytes) || !length(raw_bytes)) next
+        stem <- sanitize_file_stem(fig$name, fallback = sprintf("fig_%02d", i))
+        rel <- file.path("figures", sprintf("figure-%02d-%s.png", length(fig_files) + 1L, stem))
+        write_bytes_atomic(file.path(comment_dir, rel), raw_bytes)
+        fig_files <- c(fig_files, rel)
+      }
+    }
+    if (length(fig_files)) {
+      files_manifest$figures <- as.list(unname(fig_files))
+    }
+
+    # Write visible tables into tables/*.csv + keep concise Markdown preview
+    raw_tables <- payload$tables %||% list()
+    tbl_files <- character(0)
+    tbl_previews <- list()
+    if (length(raw_tables)) {
+      for (i in seq_along(raw_tables)) {
+        tbl <- raw_tables[[i]]
+        if (!is.list(tbl)) next
+        headers <- as.character(unlist(tbl$headers %||% list()))
+        rows <- lapply(tbl$rows %||% list(), function(r) as.character(unlist(r)))
+        if (!length(headers) && !length(rows)) next
+        stem <- sanitize_file_stem(tbl$name, fallback = sprintf("tbl_%02d", i))
+        rel <- file.path("tables", sprintf("table-%02d-%s.csv", length(tbl_files) + 1L, stem))
+        csv_text <- format_table_csv(headers, rows)
+        write_text_atomic(file.path(comment_dir, rel), csv_text)
+        tbl_files <- c(tbl_files, rel)
+        tbl_previews[[length(tbl_previews) + 1L]] <- list(
+          file = rel,
+          source_selector = as.character(tbl$source_selector %||% ""),
+          total_rows = as.integer(tbl$total_rows %||% length(rows)),
+          total_cols = as.integer(tbl$total_cols %||% length(headers)),
+          markdown_preview = format_table_md_preview(headers, rows, max_rows = 20L)
+        )
+      }
+    }
+    if (length(tbl_files)) {
+      files_manifest$tables <- as.list(unname(tbl_files))
+    }
+
+    ui_ctx <- payload$ui_context %||% list()
+    shared_id <- tryCatch(globals_get_shared_id(session), error = function(e) NULL)
+    preview <- trimws(gsub("[[:space:]]+", " ", sel_text))
+    if (nchar(preview) > 200L) {
+      preview <- paste0(substr(preview, 1L, 197L), "...")
+    }
+
+    meta <- list(
+      id = id,
+      created_at = now_iso,
+      updated_at = now_iso,
+      status = status,
+      comment = comment_text,
+      tags = as.list(unname(tags)),
+      developer_context = dev_ctx,
+      selection_preview = preview,
+      context = drop_null(list(
+        module_id = module_id,
+        module_label = mod_info$label %||% NULL,
+        session_token = session$token %||% NULL,
+        shared_id = shared_id,
+        url_search = as.character(ui_ctx$url_search %||% ""),
+        theme = as.character(ui_ctx$theme %||% ""),
+        card_title = ui_ctx$card_title %||% NULL,
+        active_tab = ui_ctx$active_tab %||% NULL
+      )),
+      anchor = drop_null(list(
+        mode = as.character(sel$mode %||% "range"),
+        css_selector = as.character(sel$css_selector %||% ""),
+        opening_tag = as.character(sel$opening_tag %||% ""),
+        text_quote = sel$text_quote %||% NULL
+      )),
+      shiny_elements = covered,
+      inputs = input_snap$inputs,
+      extra_root_inputs = input_snap$extra_root_inputs,
+      table_previews = tbl_previews,
+      files = files_manifest
+    )
+
+    write_text_atomic(
+      file.path(comment_dir, "meta.json"),
+      as.character(jsonlite::toJSON(meta, auto_unbox = TRUE, null = "null",
+                                    pretty = TRUE, force = TRUE))
+    )
+    write_text_atomic(
+      file.path(comment_dir, "context.md"),
+      render_comment_context_md(meta)
+    )
+
+    # Update lightweight index & tags
+    store$tags <- merge_comment_tags(store$tags, tags)
+    save_tags_disk()
+
+    summary <- make_comment_summary(meta, comment_dir)
+    store$summaries$set(id, summary)
+    store$bump()
+    store$broadcast_sync()
+
+    if (is.function(opts$on_comment)) {
+      tryCatch(
+        opts$on_comment(meta, "add", session),
+        error = function(e) {
+          warning("[shidashi] on_comment callback failed: ", conditionMessage(e), call. = FALSE)
+        }
+      )
+    }
+    invisible(summary)
+  }
+
+  store$update <- function(id, comment = NULL, tags = NULL, status = NULL,
+                           session = NULL, opts = list()) {
+    if (!is_valid_comment_id(id)) {
+      stop("Invalid comment ID: ", as.character(id)[1L], call. = FALSE)
+    }
+    comment_dir <- file.path(store$path, id)
+    meta_path <- file.path(comment_dir, "meta.json")
+    if (!file.exists(meta_path)) {
+      stop("Comment not found on disk: ", id, call. = FALSE)
+    }
+
+    meta <- jsonlite::fromJSON(meta_path, simplifyVector = FALSE)
+    if (!is.null(comment)) {
+      meta$comment <- trimws(paste(as.character(comment), collapse = "\n"))
+    }
+    if (!is.null(tags)) {
+      norm_tags <- normalize_comment_tags(tags)
+      meta$tags <- as.list(unname(norm_tags))
+      store$tags <- merge_comment_tags(store$tags, norm_tags)
+      save_tags_disk()
+    }
+    if (!is.null(status)) {
+      meta$status <- if (identical(status, "resolved")) "resolved" else "open"
+    }
+    meta$updated_at <- format_iso_time(Sys.time())
+
+    # Atomically update meta.json and regenerate context.md (preserving snapshot)
+    write_text_atomic(
+      meta_path,
+      as.character(jsonlite::toJSON(meta, auto_unbox = TRUE, null = "null",
+                                    pretty = TRUE, force = TRUE))
+    )
+    write_text_atomic(
+      file.path(comment_dir, "context.md"),
+      render_comment_context_md(meta)
+    )
+
+    summary <- make_comment_summary(meta, comment_dir)
+    store$summaries$set(id, summary)
+    store$bump()
+    store$broadcast_sync()
+
+    if (is.function(opts$on_comment)) {
+      tryCatch(
+        opts$on_comment(meta, "update", session),
+        error = function(e) {
+          warning("[shidashi] on_comment callback failed: ", conditionMessage(e), call. = FALSE)
+        }
+      )
+    }
+    invisible(summary)
+  }
+
+  store$delete <- function(id, session = NULL, opts = list()) {
+    if (!is_valid_comment_id(id)) {
+      stop("Invalid comment ID: ", as.character(id)[1L], call. = FALSE)
+    }
+    comment_dir <- file.path(store$path, id)
+    if (dir.exists(comment_dir)) {
+      unlink(comment_dir, recursive = TRUE)
+    }
+    store$summaries$remove(id)
+    store$bump()
+    store$broadcast_sync()
+
+    if (is.function(opts$on_comment)) {
+      tryCatch(
+        opts$on_comment(list(id = id, path = comment_dir), "delete", session),
+        error = function(e) {
+          warning("[shidashi] on_comment callback failed: ", conditionMessage(e), call. = FALSE)
+        }
+      )
+    }
+    invisible(TRUE)
+  }
+
+  store$read <- function(id) {
+    if (!is_valid_comment_id(id)) {
+      stop("Invalid comment ID: ", as.character(id)[1L], call. = FALSE)
+    }
+    comment_dir <- file.path(store$path, id)
+    meta_path <- file.path(comment_dir, "meta.json")
+    if (!file.exists(meta_path)) {
+      return(NULL)
+    }
+    meta <- jsonlite::fromJSON(meta_path, simplifyVector = FALSE)
+    read_if <- function(rel) {
+      if (!length(rel) || !nzchar(rel)) return(NULL)
+      fp <- file.path(comment_dir, rel)
+      if (!file.exists(fp)) return(NULL)
+      paste(readLines(fp, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+    }
+    meta$path <- comment_dir
+    meta$context_md <- read_if("context.md")
+    meta$content_html <- read_if(meta$files$content_html)
+    meta$content_md <- read_if(meta$files$content_md)
+    if (nzchar(meta$files$screenshot %||% "")) {
+      meta$screenshot_path <- file.path(comment_dir, meta$files$screenshot)
+    }
+    fig_files <- as.character(unlist(meta$files$figures %||% list()))
+    meta$figure_paths <- if (length(fig_files)) file.path(comment_dir, fig_files) else character(0)
+    tbl_files <- as.character(unlist(meta$files$tables %||% list()))
+    meta$table_paths <- if (length(tbl_files)) file.path(comment_dir, tbl_files) else character(0)
+    meta
+  }
+
+  class(store) <- c("shidashi_comment_store", "environment")
+  store$reload()
+  store
+}
+
+# Resolve or create a shared CommentStore for `comments_dir`
+get_or_create_comment_store <- function(comments_dir, tags = character()) {
+  key <- normalizePath(comments_dir, mustWork = FALSE)
+  globals <- get_shidashi_globals()
+  if (is.environment(globals) && is_shidashi_fastmap(globals$comment_stores)) {
+    if (globals$comment_stores$has(key)) {
+      st <- globals$comment_stores$get(key)
+      if (length(tags)) {
+        st$tags <- merge_comment_tags(st$tags, tags)
+      }
+      return(st)
+    }
+    st <- comment_store(path = key, tags = tags)
+    globals$comment_stores$set(key, st)
+    return(st)
+  }
+  comment_store(path = key, tags = tags)
+}
+
+# ---- Public API ----
+
+#' Standalone HTML Dependency for Shiny UI Commenting
+#'
+#' @description
+#' Returns an \code{\link[htmltools]{htmlDependency}} loading the standalone
+#' commenting script and stylesheet. Not needed inside \pkg{shidashi} templates
+#' (which already bundle the assets in \file{shidashi/js/index.js} and
+#' \file{shidashi/css/shidashi.css}); useful for plain Shiny apps or automatic
+#' server-side injection via \code{\link{enable_comments}()}.
+#'
+#' @return An \code{\link[htmltools]{htmlDependency}} object.
+#' @export
+use_comments <- function() {
+  src_dir <- system.file(
+    "builtin-templates", "bslib-bare", "www", "shidashi",
+    package = "shidashi"
+  )
+  ver <- tryCatch(
+    as.character(utils::packageVersion("shidashi")),
+    error = function(e) "0.1.0"
+  )
+  htmltools::htmlDependency(
+    name = "shidashi-comments",
+    version = ver,
+    src = c(file = src_dir),
+    script = "js/comments-standalone.js",
+    stylesheet = "css/comments-standalone.css"
+  )
+}
+
+#' Enable or Manage Shiny-Injected UI Comments
+#'
+#' @description
+#' Enables interactive, selection-based commenting and tagging on a Shiny
+#' session (inside a \pkg{shidashi} dashboard module or any standalone Shiny
+#' app). Users can select text or pick any visible widget, table, plot, or
+#' \pkg{threeBrain} WebGL2/WebGPU canvas, click the floating \dQuote{Comment}
+#' button, enter feedback, and choose or create tags.
+#'
+#' Each comment is stored on disk as a self-contained folder under
+#' \file{modules/\{module_id\}/comments/comment-\{yymmddTHHMMSS\}-\{rand4\}/}
+#' (or \file{comments/} in standalone apps) containing \file{context.md},
+#' \file{content.html}, \file{content.md}, \file{screenshot.png}, visible
+#' figure attachments (\file{figures/}), visible tables (\file{tables/}), and
+#' \file{meta.json}. Only lightweight summaries are kept in memory, and users
+#' can edit and re-save comments in the UI at any time.
+#'
+#' @param session Shiny session (defaults to
+#'   \code{shiny::getDefaultReactiveDomain()}).
+#' @param tags character vector of preset tags shown in the tag selector.
+#'   Merged with any tags already saved on disk.
+#' @param context optional module/developer context written into
+#'   \file{context.md}. May be a character string (Markdown), a named list, or
+#'   a function \code{function(session)} evaluated inside \code{shiny::isolate()}
+#'   when a comment is created.
+#' @param storage_path optional directory path where \file{comment-*/} folders
+#'   are saved. Defaults to \file{modules/\{module_id\}/comments} inside a
+#'   \pkg{shidashi} module, or \file{comments} in the working directory for
+#'   standalone Shiny apps.
+#' @param store optional \code{\link{comment_store}()} object to reuse directly.
+#' @param capture_screenshot logical; capture \file{screenshot.png} of the
+#'   selected UI region in the browser (including \pkg{threeBrain} WebGPU /
+#'   WebGL2 canvases). Default \code{TRUE}.
+#' @param capture_images logical; save visible figure attachments (canvases,
+#'   SVGs, plot images) into \file{figures/}. Default \code{TRUE}.
+#' @param capture_tables logical; save visible tables into \file{tables/*.csv}
+#'   with Markdown previews in \file{context.md}. Default \code{TRUE}.
+#' @param allow_element_picker logical; enable the element-picker button
+#'   (\kbd{Alt+Shift+C}) for commenting on plots, canvases, and widgets.
+#'   Default \code{TRUE}.
+#' @param exclude_inputs character vector of Shiny input IDs to omit from
+#'   recorded input snapshots (password inputs and internal \code{@...@} /
+#'   \code{.clientdata_*} inputs are always excluded).
+#' @param exclude_selectors character vector of CSS selectors where selection
+#'   commenting is disabled.
+#' @param max_html_chars integer; maximum HTML characters captured per
+#'   selection (default \code{20000L}).
+#' @param on_comment optional callback \code{function(record, action, session)}
+#'   invoked after \code{"add"}, \code{"update"}, or \code{"delete"}.
+#' @param inject \code{"auto"}, \code{TRUE}, or \code{FALSE}; whether to inject
+#'   \code{\link{use_comments}()} into \code{<head>} via
+#'   \code{\link[shiny]{insertUI}()}. \code{"auto"} injects automatically when
+#'   running outside a \pkg{shidashi} template.
+#' @param id character string; comment ID for \code{read_comment()}.
+#' @param module_id,status optional filters for \code{get_comments()}.
+#'
+#' @return
+#' \code{enable_comments} returns the active \code{shidashi_comment_store}
+#' invisibly. \code{get_comments} returns a list of lightweight comment
+#' summaries (reactive). \code{read_comment} loads the full record and file
+#' contents from disk for a single comment ID. \code{get_comment_tags} returns
+#' the character vector of available tags (reactive).
+#'
+#' @name comments
+#' @export
+enable_comments <- function(
+  session = shiny::getDefaultReactiveDomain(),
+  tags = character(),
+  context = NULL,
+  storage_path = NULL,
+  store = NULL,
+  capture_screenshot = TRUE,
+  capture_images = TRUE,
+  capture_tables = TRUE,
+  allow_element_picker = TRUE,
+  exclude_inputs = character(),
+  exclude_selectors = character(),
+  max_html_chars = 20000L,
+  on_comment = NULL,
+  inject = "auto"
+) {
+  if (is.null(session)) {
+    stop("shidashi::enable_comments() must be called inside a Shiny server context.", call. = FALSE)
+  }
+
+  root_session <- tryCatch(session$rootScope(), error = function(e) session)
+  comments_dir <- if (!is.null(store)) store$path else resolve_comments_dir(storage_path, session)
+  active_store <- if (!is.null(store)) {
+    if (length(tags)) store$tags <- merge_comment_tags(store$tags, tags)
+    store
+  } else {
+    get_or_create_comment_store(comments_dir, tags = tags)
+  }
+
+  opts <- list(
+    context = context,
+    exclude_inputs = as.character(exclude_inputs),
+    on_comment = on_comment
+  )
+
+  config_payload <- function() {
+    list(
+      enabled = TRUE,
+      tags = as.list(unname(active_store$tags)),
+      comments = lapply(active_store$list_summaries(), summary_to_wire),
+      allow_element_picker = isTRUE(allow_element_picker),
+      capture_screenshot = isTRUE(capture_screenshot),
+      capture_images = isTRUE(capture_images),
+      capture_tables = isTRUE(capture_tables),
+      exclude_selectors = as.list(unname(as.character(exclude_selectors))),
+      max_html_chars = as.integer(max_html_chars)[1L]
+    )
+  }
+
+  # Attach store & options on session$userData for get_comments/read_comment/disable_comments
+  token <- session$token %||% rand_string(8L)
+  active_store$sessions$set(token, session)
+  state <- session$userData[["@shidashi_comments@"]]
+  if (!is.environment(state)) {
+    state <- new.env(parent = emptyenv())
+    session$userData[["@shidashi_comments@"]] <- state
+  }
+  state$store <- active_store
+  state$opts <- opts
+  state$config_fn <- config_payload
+  state$enabled <- TRUE
+
+  # Destroy previous comment observers on this session if re-enabled
+  for (obs_name in c("action_obs", "ready_obs")) {
+    old_obs <- state[[obs_name]]
+    if (inherits(old_obs, "Observer")) {
+      tryCatch({
+        old_obs$suspend()
+        old_obs$destroy()
+      }, error = function(e) {})
+    }
+  }
+
+  # Action observer: add / update / delete / add_tag
+  state$action_obs <- shiny::bindEvent(
+    safe_observe({
+      payload <- root_session$input[["@shidashi_comment_action@"]]
+      if (!is.list(payload) || !is.character(payload$action) || length(payload$action) != 1L) {
+        return()
+      }
+      st <- state$store
+      cur_opts <- state$opts
+      switch(
+        payload$action,
+        "add" = st$add(payload = payload, session = session, opts = cur_opts),
+        "update" = st$update(
+          id = payload$id,
+          comment = payload$comment,
+          tags = payload$tags,
+          status = payload$status,
+          session = session,
+          opts = cur_opts
+        ),
+        "delete" = st$delete(id = payload$id, session = session, opts = cur_opts),
+        "add_tag" = st$add_tags(payload$tags %||% payload$tag)
+      )
+    }, domain = root_session, label = "shidashi comment action"),
+    root_session$input[["@shidashi_comment_action@"]],
+    ignoreNULL = TRUE, ignoreInit = FALSE
+  )
+
+  # Ready observer: handles standalone insertUI scripts that finish loading after
+  # enable_comments() sends its initial custom message
+  state$ready_obs <- shiny::bindEvent(
+    safe_observe({
+      if (isTRUE(state$enabled)) {
+        session$sendCustomMessage("shidashi.comments_config", state$config_fn())
+      }
+    }, domain = root_session, label = "shidashi comments ready"),
+    root_session$input[["@shidashi_comments_ready@"]],
+    ignoreNULL = TRUE, ignoreInit = FALSE
+  )
+
+  # Clean up session reference when session ends
+  if (!isTRUE(state$cleanup_registered)) {
+    state$cleanup_registered <- TRUE
+    root_session$onSessionEnded(function() {
+      if (is.environment(state$store)) {
+        state$store$sessions$remove(token)
+      }
+    })
+  }
+
+  # Inject standalone JS/CSS when requested or outside a shidashi template
+  should_inject <- isTRUE(inject) || (
+    identical(inject, "auto") && is.null(get_shidashi_globals())
+  )
+  if (should_inject && !isTRUE(root_session$userData[["@shidashi_comments_injected@"]])) {
+    root_session$userData[["@shidashi_comments_injected@"]] <- TRUE
+    tryCatch(
+      shiny::insertUI(
+        selector = "head",
+        where = "beforeEnd",
+        ui = use_comments(),
+        immediate = TRUE,
+        session = root_session
+      ),
+      error = function(e) {}
+    )
+  }
+
+  # Push initial configuration immediately
+  session$sendCustomMessage("shidashi.comments_config", config_payload())
+
+  invisible(active_store)
+}
+
+#' @rdname comments
+#' @export
+disable_comments <- function(session = shiny::getDefaultReactiveDomain()) {
+  if (is.null(session)) return(invisible(NULL))
+  state <- session$userData[["@shidashi_comments@"]]
+  if (is.environment(state)) {
+    state$enabled <- FALSE
+  }
+  session$sendCustomMessage("shidashi.comments_config", list(enabled = FALSE))
+  invisible(NULL)
+}
+
+get_session_comment_store <- function(session) {
+  if (is.null(session)) return(NULL)
+  state <- session$userData[["@shidashi_comments@"]]
+  if (is.environment(state) && is.environment(state$store)) {
+    return(state$store)
+  }
+  root <- tryCatch(session$rootScope(), error = function(e) NULL)
+  if (!is.null(root) && !identical(root, session)) {
+    rstate <- root$userData[["@shidashi_comments@"]]
+    if (is.environment(rstate) && is.environment(rstate$store)) {
+      return(rstate$store)
+    }
+  }
+  NULL
+}
+
+#' @rdname comments
+#' @export
+get_comments <- function(
+  session = shiny::getDefaultReactiveDomain(),
+  module_id = NULL,
+  tags = NULL,
+  status = NULL,
+  store = NULL
+) {
+  st <- store %||% get_session_comment_store(session)
+  if (is.null(st)) return(list())
+  # Reactive dependency when called inside a reactive context
+  tryCatch(st$version(), error = function(e) NULL)
+  st$list_summaries(module_id = module_id, tags = tags, status = status)
+}
+
+#' @rdname comments
+#' @export
+read_comment <- function(
+  id,
+  session = shiny::getDefaultReactiveDomain(),
+  store = NULL
+) {
+  st <- store %||% get_session_comment_store(session)
+  if (is.null(st)) return(NULL)
+  st$read(id)
+}
+
+#' @rdname comments
+#' @export
+get_comment_tags <- function(
+  session = shiny::getDefaultReactiveDomain(),
+  store = NULL
+) {
+  st <- store %||% get_session_comment_store(session)
+  if (is.null(st)) return(character(0))
+  tryCatch(st$version(), error = function(e) NULL)
+  st$tags
+}
+
+#' @rdname comments
+#' @export
+add_comment_tags <- function(
+  tags,
+  session = shiny::getDefaultReactiveDomain(),
+  store = NULL
+) {
+  st <- store %||% get_session_comment_store(session)
+  if (is.null(st)) {
+    stop("Comments have not been enabled for this session. Call `enable_comments()` first.", call. = FALSE)
+  }
+  st$add_tags(tags)
+}

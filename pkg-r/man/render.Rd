@@ -12,7 +12,8 @@ render(
   launch_browser = TRUE,
   as_job = TRUE,
   test_mode = getOption("shiny.testmode", FALSE),
-  server_name = "shidashi"
+  server_name = "shidashi",
+  enable_comments = FALSE
 )
 }
 \arguments{
@@ -36,6 +37,10 @@ available when 'RStudio' is available}
 you want to debug the project without relaunching shiny applications}
 
 \item{server_name}{server name to show in the \verb{MCP} route}
+
+\item{enable_comments}{logical; if \code{TRUE}, automatically enables UI
+selection commenting and tagging on every module page via
+\code{\link{enable_comments}()}. Default is \code{FALSE}.}
 }
 \value{
 This functions runs a 'shiny' application, and returns the job id

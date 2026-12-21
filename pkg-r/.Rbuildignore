@@ -15,6 +15,9 @@ node_modules$
 ^inst/builtin-templates/AdminLTE3-bare/www/bootstrap/js/bootstrap\.bundle\.min\.js\.map$
 ^inst/builtin-templates/bslib-bare/www/shidashi/js/index\.js\.map$
 ^inst/builtin-templates/bslib-bare/www/shidashi/css/shidashi\.css\.map$
+^inst/builtin-templates/bslib-bare/www/shidashi/js/comments-standalone\.js\.map$
+^inst/builtin-templates/bslib-bare/www/shidashi/css/comments-standalone\.css\.map$
+(^|/)comments$
 ^inst/builtin-templates/bslib-bare/www/stream$
 ^inst/screenshots$
 ^cran-comments\.md$
