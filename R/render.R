@@ -108,12 +108,10 @@ render <- function(
     s <- c(
       'options("crayon.enabled" = TRUE)',
       'options("crayon.colors" = 256)\n',
+      format_template_settings_call(root_path = root_path),
+      "\n",
       deparse(prelaunch),
       "\n",
-      sprintf(
-        'shidashi::template_settings$set("root_path" = "%s")',
-        root_path
-      ),
       sprintf(
         "app <- shidashi:::register_mcp_route(shiny::shinyAppDir(\"%s\"), port = %d, appdir = \"%s\", host = \"%s\", server_name = \"%s\")",
         root_path, as.integer(mcp_port), root_path, mcp_host, server_name
@@ -130,6 +128,72 @@ render <- function(
     )
   }
 
+}
+
+# Serialize current template_settings (plus the normalized root_path) into an
+# R call suitable for writing to `_rs_job.R`. Ephemeral per-process MCP runtime
+# keys are excluded so the background job starts fresh; values that cannot be
+# deparsed into valid R syntax (e.g. environments or external pointers) are
+# skipped with a warning rather than producing an unparseable job script.
+format_template_settings_call <- function(
+  root_path,
+  settings = template_settings$list()
+) {
+  ephemeral_keys <- c("mcp_app_id", "mcp_app_started", "mcp_app_url")
+
+  if (!is.list(settings)) {
+    settings <- list()
+  }
+  nms <- names(settings)
+  if (length(settings) && !is.null(nms)) {
+    keep <- !is.na(nms) & nzchar(nms) & !nms %in% c("root_path", ephemeral_keys)
+    settings <- settings[keep]
+  } else {
+    settings <- list()
+  }
+  settings <- c(list(root_path = root_path), settings)
+
+  deparse_ctrl <- c(
+    "keepNA", "keepInteger", "niceNames",
+    "showAttributes", "quoteExpressions", "digits17"
+  )
+  entries <- character(0)
+  for (nm in names(settings)) {
+    val <- settings[[nm]]
+    key_str <- paste(deparse(nm), collapse = "")
+    val_lines <- tryCatch(
+      deparse(val, control = deparse_ctrl),
+      error = function(e) NULL
+    )
+    val_str <- if (length(val_lines)) paste(val_lines, collapse = "\n  ") else ""
+    parseable <- nzchar(trimws(val_str)) && tryCatch({
+      exprs <- parse(text = val_lines)
+      if (length(exprs) != 1L) {
+        FALSE
+      } else {
+        parse(text = sprintf("list(%s = %s)", key_str, val_str))
+        TRUE
+      }
+    }, error = function(e) FALSE)
+
+    if (!parseable) {
+      warning(
+        sprintf(
+          "Cannot preserve template_settings entry %s in background job: value cannot be deparsed.",
+          key_str
+        ),
+        call. = FALSE
+      )
+      next
+    }
+    entries <- c(entries, sprintf("  %s = %s", key_str, val_str))
+  }
+
+  c(
+    "shidashi::template_settings$set(",
+    paste(entries, collapse = ",\n"),
+    ")"
+  )
 }
 
 #' Template function to include 'snippets' in the view folder
