@@ -208,9 +208,10 @@ when a comment is created.</p></dd>
 
 <dt id="arg-storage-path">storage_path<a class="anchor" aria-label="anchor" href="#arg-storage-path"></a></dt>
 <dd><p>optional directory path where <code class="file">comment-*/</code> folders
-are saved. Defaults to <code class="file">comments</code> inside the <span class="pkg">shidashi</span>
-application root, or <code class="file">comments</code> in the working directory for
-standalone Shiny apps.</p></dd>
+are saved. When <code>NULL</code> (default), reads
+<code>template_settings$get("comment_path", "./comments")</code>. Relative paths
+are resolved against the <span class="pkg">shidashi</span> application root (or the working
+directory for standalone Shiny apps); absolute paths are used directly.</p></dd>
 
 
 <dt id="arg-store">store<a class="anchor" aria-label="anchor" href="#arg-store"></a></dt>

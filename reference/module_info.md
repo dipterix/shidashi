@@ -198,7 +198,7 @@ module_info()
 # load master module
 load_module()
 #> $environment
-#> <environment: 0x5615ca3a6e60>
+#> <environment: 0x55bbf1289568>
 #> 
 #> $has_module
 #> [1] FALSE
@@ -217,8 +217,8 @@ load_module()
 #> function (input, output, session, ...) 
 #> {
 #> }
-#> <bytecode: 0x5615cabce850>
-#> <environment: 0x5615cabcf2a8>
+#> <bytecode: 0x55bbf2525468>
+#> <environment: 0x55bbf1098f00>
 #> 
 #> $module$template_path
 #> NULL

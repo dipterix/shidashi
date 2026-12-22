@@ -126,9 +126,12 @@ add_comment_tags(
 
 - storage_path:
 
-  optional directory path where `comment-*/` folders are saved. Defaults
-  to `comments` inside the shidashi application root, or `comments` in
-  the working directory for standalone Shiny apps.
+  optional directory path where `comment-*/` folders are saved. When
+  `NULL` (default), reads
+  `template_settings$get("comment_path", "./comments")`. Relative paths
+  are resolved against the shidashi application root (or the working
+  directory for standalone Shiny apps); absolute paths are used
+  directly.
 
 - store:
 
