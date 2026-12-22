@@ -86,6 +86,7 @@ _ACTION_INPUT = ResolvedId("@shidashi_comment_action@")
 _READY_INPUT = ResolvedId("@shidashi_comments_ready@")
 _WILDCARD_DIGEST = "*"
 _DEFAULT_MAX_COMMENTS = 40
+_DEFAULT_COMMENT_PATH = "./comments"
 
 ContextProvider = str | Mapping[str, Any] | Callable[..., Any] | None
 StateKeyProvider = Callable[..., Any] | Mapping[str, Any] | object | None
@@ -707,12 +708,25 @@ def _session_module_id(session: Session) -> str | None:
 def _resolve_comments_dir(
     storage_path: str | os.PathLike[str] | None, session: Session
 ) -> Path:
-    if storage_path is not None:
-        return Path(storage_path).resolve()
     app = _get_shidashi_app(session)
-    if app is not None:
-        return (app.root / "comments").resolve()
-    return (Path.cwd() / "comments").resolve()
+    base_dir = app.root if app is not None else Path.cwd()
+
+    raw: str | None = None
+    if storage_path is not None:
+        cand = str(storage_path).strip()
+        if cand:
+            raw = cand
+    if raw is None and app is not None and app.comment_path is not None:
+        cand = str(app.comment_path).strip()
+        if cand:
+            raw = cand
+    if raw is None:
+        raw = _DEFAULT_COMMENT_PATH
+
+    p = Path(raw).expanduser()
+    if p.is_absolute():
+        return p.resolve()
+    return (base_dir / p).resolve()
 
 
 def _snapshot_session_inputs(
@@ -1644,11 +1658,12 @@ def enable_comments(
     Works both inside ``shidashi.App`` module servers and in standalone
     ``shiny.App`` servers (auto-injecting standalone JS/CSS via
     ``ui.insert_ui`` when ``inject="auto"``). Comments are stored under
-    ``<app_root>/comments/`` (or ``./comments/`` standalone), filtered by the
-    digest of ``state_key`` (pass ``"*"``, ``...``, or ``float("nan")`` for a
-    wildcard filter matching all digests), and automatically archived across
-    app restarts. The UI displays at most ``App.max_comments`` (default 40)
-    comments at a time.
+    ``App.comment_path`` (default ``"./comments"``, resolved relative to
+    ``app.root`` or used as-is if absolute; ``./comments/`` standalone),
+    filtered by the digest of ``state_key`` (pass ``"*"``, ``...``, or
+    ``float("nan")`` for a wildcard filter matching all digests), and
+    automatically archived across app restarts. The UI displays at most
+    ``App.max_comments`` (default 40) comments at a time.
 
     When ``enabled`` is ``None`` (default), resolves via
     ``comments_enabled(session=session)``. When ``False``, commenting is

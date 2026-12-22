@@ -822,3 +822,66 @@ test_that("wildcard state_key = NA matches comments across all digests and max_c
   template_settings$set(max_comments = NA)
   expect_identical(resolve_max_comments(), 40L)
 })
+
+test_that("comment_path resolves relative to app root or directly when absolute", {
+  parent_dir <- withr::local_tempdir()
+  app_root <- file.path(parent_dir, "my_app")
+  dir.create(app_root, recursive = TRUE)
+  abs_dir <- file.path(parent_dir, "external_comments")
+
+  old_globals <- get_shidashi_globals()
+  old_root <- template_settings$get("root_path", NULL)
+  old_cpath <- template_settings$get("comment_path", NULL)
+  on.exit({
+    set_shidashi_globals(old_globals)
+    template_settings$set(root_path = old_root, comment_path = old_cpath)
+  }, add = TRUE)
+
+  app_env <- new.env(parent = emptyenv())
+  init_app(env = app_env)
+  template_settings$set(root_path = app_root, comment_path = NULL)
+
+  norm_root <- normalizePath(app_root, winslash = "/", mustWork = TRUE)
+  norm_parent <- normalizePath(parent_dir, winslash = "/", mustWork = TRUE)
+
+  # Default "./comments" resolves under app_root (not getwd())
+  expect_identical(
+    resolve_comments_dir(),
+    file.path(norm_root, "comments")
+  )
+
+  # Nested relative comment_path resolves under app_root
+  template_settings$set(comment_path = "data/review_comments")
+  expect_identical(
+    resolve_comments_dir(),
+    file.path(norm_root, "data/review_comments")
+  )
+
+  # Parent-relative comment_path resolves cleanly at app_root
+  template_settings$set(comment_path = "../shared_comments")
+  expect_identical(
+    resolve_comments_dir(),
+    file.path(norm_parent, "shared_comments")
+  )
+
+  # Absolute comment_path is used directly
+  template_settings$set(comment_path = abs_dir)
+  expect_identical(
+    resolve_comments_dir(),
+    file.path(norm_parent, "external_comments")
+  )
+
+  # Explicit relative storage_path also resolves at app_root, overriding comment_path
+  expect_identical(
+    resolve_comments_dir(storage_path = "./override_notes"),
+    file.path(norm_root, "override_notes")
+  )
+
+  # End-to-end enable_comments() writes to resolved comment_path
+  template_settings$set(comment_path = "./custom_comments")
+  mock <- make_comment_mock_session("demo")
+  shiny::withReactiveDomain(mock$session, {
+    st <- enable_comments(session = mock$session, inject = FALSE)
+  })
+  expect_identical(st$path, file.path(norm_root, "custom_comments"))
+})

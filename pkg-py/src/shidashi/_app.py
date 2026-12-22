@@ -86,6 +86,10 @@ class App:
         Maximum number of comments rendered in the UI at once (default ``40``;
         set ``0`` for unlimited). Mirrors R's
         ``template_settings$set(max_comments = ...)``.
+    comment_path
+        Directory where UI comments are stored (default ``"./comments"``).
+        Relative paths are resolved against ``root``; absolute paths are used
+        as-is. Mirrors R's ``template_settings$get("comment_path", "./comments")``.
 
     Attributes
     ----------
@@ -111,6 +115,7 @@ class App:
         enable_comments: bool = True,
         username: str | None = None,
         max_comments: int = 40,
+        comment_path: str | os.PathLike[str] = "./comments",
     ) -> None:
         self.root = Path(root).resolve()
         if not (self.root / "index.html").is_file():
@@ -128,6 +133,7 @@ class App:
         self.enable_comments = bool(enable_comments)
         self.username = username
         self.max_comments = max_comments
+        self.comment_path: str | os.PathLike[str] = comment_path
         self.view_class = view
         www = self.root / "www"
         self.shiny = _ShinyApp(

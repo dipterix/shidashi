@@ -924,3 +924,62 @@ def test_wildcard_state_key_and_max_comments(make_template, tmp_path: Path):
     assert shidashi._comments._resolve_max_comments_value(float("inf")) == 0
     assert shidashi._comments._resolve_max_comments_value(-5) == 40
     assert shidashi._comments._resolve_max_comments_value(float("nan")) == 40
+
+
+def test_comment_path_relative_and_absolute(make_template, tmp_path: Path):
+    root = make_template(
+        {
+            "modules.yaml": "modules:\n  demo:\n    label: Demo\n",
+            "modules/demo/module.py": (
+                "from shiny import module, ui\n"
+                "@module.ui\ndef module_ui():\n    return ui.div()\n"
+                "@module.server\ndef module_server(input, output, session):\n    pass\n"
+            ),
+        }
+    )
+    resolved_root = root.resolve()
+
+    # Default "./comments" resolves at app.root
+    app_default = shidashi.App(root)
+    sess_def, _ = make_session(app_default, "module=demo&shared_id=abc")
+    scoped_def = sess_def.make_scope("demo")
+    run_in_session(scoped_def, lambda: shidashi.enable_comments(inject=False))
+    st_def = shidashi._comments._session_state(scoped_def)
+    assert st_def is not None
+    assert st_def.store.path == resolved_root / "comments"
+
+    # Relative nested & parent paths resolve at app.root
+    app_rel = shidashi.App(root, comment_path="data/review_comments")
+    sess_rel, _ = make_session(app_rel, "module=demo&shared_id=abc")
+    scoped_rel = sess_rel.make_scope("demo")
+    run_in_session(scoped_rel, lambda: shidashi.enable_comments(inject=False))
+    st_rel = shidashi._comments._session_state(scoped_rel)
+    assert st_rel is not None
+    assert st_rel.store.path == resolved_root / "data" / "review_comments"
+
+    app_parent = shidashi.App(root, comment_path="../shared_comments")
+    sess_par, _ = make_session(app_parent, "module=demo&shared_id=abc")
+    scoped_par = sess_par.make_scope("demo")
+    run_in_session(scoped_par, lambda: shidashi.enable_comments(inject=False))
+    st_par = shidashi._comments._session_state(scoped_par)
+    assert st_par is not None
+    assert st_par.store.path == (resolved_root.parent / "shared_comments").resolve()
+
+    # Absolute comment_path is used directly
+    ext_dir = (tmp_path / "external_comments").resolve()
+    app_abs = shidashi.App(root, comment_path=ext_dir)
+    sess_abs, _ = make_session(app_abs, "module=demo&shared_id=abc")
+    scoped_abs = sess_abs.make_scope("demo")
+    run_in_session(scoped_abs, lambda: shidashi.enable_comments(inject=False))
+    st_abs = shidashi._comments._session_state(scoped_abs)
+    assert st_abs is not None
+    assert st_abs.store.path == ext_dir
+
+    # Explicit relative storage_path resolves at app.root, overriding comment_path
+    run_in_session(
+        scoped_abs,
+        lambda: shidashi.enable_comments(storage_path="./override_notes", inject=False),
+    )
+    st_ovr = shidashi._comments._session_state(scoped_abs)
+    assert st_ovr is not None
+    assert st_ovr.store.path == resolved_root / "override_notes"

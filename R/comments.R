@@ -34,6 +34,7 @@
 COMMENT_ID_PATTERN <- "^comment-[0-9]{6}T[0-9]{6}-[a-z0-9]{4}$"
 WILDCARD_COMMENT_DIGEST <- "*"
 DEFAULT_MAX_COMMENTS <- 40L
+DEFAULT_COMMENT_PATH <- "./comments"
 
 is_valid_comment_id <- function(id) {
   is.character(id) &&
@@ -645,18 +646,101 @@ resolve_session_module_id <- function(session) {
   NULL
 }
 
-resolve_comments_dir <- function(storage_path = NULL, session = NULL) {
-  if (length(storage_path) == 1L && is.character(storage_path) &&
-      !is.na(storage_path) && nzchar(storage_path)) {
-    return(normalizePath(storage_path, winslash = "/", mustWork = FALSE))
+is_absolute_path <- function(path) {
+  p <- gsub("\\\\", "/", path.expand(path))
+  grepl("^(/|[A-Za-z]:/)", p)
+}
+
+normalize_comment_path <- function(path) {
+  p <- path.expand(path)
+  if (!is_absolute_path(p)) {
+    p <- file.path(getwd(), p)
+  }
+  if (dir.exists(p) || file.exists(p)) {
+    return(normalizePath(p, winslash = "/", mustWork = TRUE))
+  }
+  p <- gsub("\\\\", "/", p)
+  is_unc <- startsWith(p, "//")
+  drive_match <- regexpr("^[A-Za-z]:/", p)
+  prefix <- if (is_unc) {
+    "//"
+  } else if (drive_match == 1L) {
+    substr(p, 1L, 3L)
+  } else if (startsWith(p, "/")) {
+    "/"
+  } else {
+    ""
+  }
+  rest <- substring(p, nchar(prefix) + 1L)
+  parts <- strsplit(rest, "/", fixed = TRUE)[[1L]]
+  stack <- character(0)
+  for (seg in parts) {
+    if (!nzchar(seg) || identical(seg, ".")) next
+    if (identical(seg, "..")) {
+      if (length(stack) > 0L && !identical(stack[length(stack)], "..")) {
+        stack <- stack[-length(stack)]
+      } else if (!nzchar(prefix)) {
+        stack <- c(stack, "..")
+      }
+    } else {
+      stack <- c(stack, seg)
+    }
+  }
+  n <- length(stack)
+  if (n > 0L) {
+    for (k in seq(n, 0L, by = -1L)) {
+      cand <- if (k == 0L) {
+        if (nzchar(prefix) && !identical(prefix, "//")) prefix else ""
+      } else {
+        paste0(prefix, paste(stack[seq_len(k)], collapse = "/"))
+      }
+      if (nzchar(cand) && (dir.exists(cand) || file.exists(cand))) {
+        base_norm <- normalizePath(cand, winslash = "/", mustWork = TRUE)
+        if (k == n) return(base_norm)
+        base_clean <- if (identical(base_norm, "/")) "" else sub("/+$", "", base_norm)
+        return(paste(c(base_clean, stack[(k + 1L):n]), collapse = "/"))
+      }
+    }
+  }
+  paste0(prefix, paste(stack, collapse = "/"))
+}
+
+resolve_comment_base_dir <- function(session = NULL) {
+  root <- template_settings$get("root_path", default = NULL)
+  if (is.character(root) && length(root) == 1L && !is.na(root) &&
+      nzchar(trimws(root)) && dir.exists(root)) {
+    return(normalizePath(root, winslash = "/", mustWork = TRUE))
   }
   if (!is.null(get_shidashi_globals())) {
     root <- tryCatch(template_root(), error = function(e) NULL)
-    if (length(root) == 1L && nzchar(root) && dir.exists(root)) {
-      return(file.path(normalizePath(root, winslash = "/", mustWork = TRUE), "comments"))
+    if (is.character(root) && length(root) == 1L && !is.na(root) &&
+        nzchar(root) && dir.exists(root)) {
+      return(normalizePath(root, winslash = "/", mustWork = TRUE))
     }
   }
-  normalizePath(file.path(getwd(), "comments"), winslash = "/", mustWork = FALSE)
+  normalizePath(getwd(), winslash = "/", mustWork = TRUE)
+}
+
+resolve_comments_dir <- function(storage_path = NULL, session = NULL) {
+  raw_path <- NULL
+  if (is.character(storage_path) && length(storage_path) == 1L &&
+      !is.na(storage_path) && nzchar(trimws(storage_path))) {
+    raw_path <- trimws(storage_path)
+  } else {
+    cfg_path <- template_settings$get("comment_path", default = DEFAULT_COMMENT_PATH)
+    if (is.character(cfg_path) && length(cfg_path) == 1L &&
+        !is.na(cfg_path) && nzchar(trimws(cfg_path))) {
+      raw_path <- trimws(cfg_path)
+    } else {
+      raw_path <- DEFAULT_COMMENT_PATH
+    }
+  }
+
+  if (is_absolute_path(raw_path)) {
+    return(normalize_comment_path(raw_path))
+  }
+  base_dir <- resolve_comment_base_dir(session = session)
+  normalize_comment_path(file.path(base_dir, raw_path))
 }
 
 snapshot_session_inputs <- function(session, exclude_inputs = character(),
@@ -1091,7 +1175,7 @@ comment_store <- function(path, tags = character()) {
     stop("`path` must be a non-empty directory path.", call. = FALSE)
   }
   store <- new.env(parent = emptyenv())
-  store$path <- normalizePath(path, winslash = "/", mustWork = FALSE)
+  store$path <- normalize_comment_path(path)
   store$summaries <- new_fastmap()
   store$tags <- normalize_comment_tags(tags)
   store$version <- shiny::reactiveVal(0L)
@@ -1523,7 +1607,7 @@ comment_store <- function(path, tags = character()) {
 
 # Resolve or create a shared CommentStore for `comments_dir`
 get_or_create_comment_store <- function(comments_dir, tags = character()) {
-  key <- normalizePath(comments_dir, winslash = "/", mustWork = FALSE)
+  key <- normalize_comment_path(comments_dir)
   globals <- get_shidashi_globals()
   if (is.environment(globals) && is_shidashi_fastmap(globals$comment_stores)) {
     if (globals$comment_stores$has(key)) {
@@ -1621,9 +1705,10 @@ use_comments <- function() {
 #'   a function \code{function(session)} evaluated inside \code{shiny::isolate()}
 #'   when a comment is created.
 #' @param storage_path optional directory path where \file{comment-*/} folders
-#'   are saved. Defaults to \file{comments} inside the \pkg{shidashi}
-#'   application root, or \file{comments} in the working directory for
-#'   standalone Shiny apps.
+#'   are saved. When \code{NULL} (default), reads
+#'   \code{template_settings$get("comment_path", "./comments")}. Relative paths
+#'   are resolved against the \pkg{shidashi} application root (or the working
+#'   directory for standalone Shiny apps); absolute paths are used directly.
 #' @param store optional \code{\link{comment_store}()} object to reuse directly.
 #' @param capture_screenshot logical; capture \file{screenshot.png} of the
 #'   selected UI region in the browser (including \pkg{threeBrain} WebGPU /

@@ -85,9 +85,10 @@ a function \code{function(session)} evaluated inside \code{shiny::isolate()}
 when a comment is created.}
 
 \item{storage_path}{optional directory path where \file{comment-*/} folders
-are saved. Defaults to \file{comments} inside the \pkg{shidashi}
-application root, or \file{comments} in the working directory for
-standalone Shiny apps.}
+are saved. When \code{NULL} (default), reads
+\code{template_settings$get("comment_path", "./comments")}. Relative paths
+are resolved against the \pkg{shidashi} application root (or the working
+directory for standalone Shiny apps); absolute paths are used directly.}
 
 \item{store}{optional \code{\link{comment_store}()} object to reuse directly.}
 
