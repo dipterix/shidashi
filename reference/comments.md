@@ -17,7 +17,11 @@ Comments are filtered automatically by the
 [`digest()`](https://eddelbuettel.github.io/digest/man/digest.html) hash
 of `state_key` (defaulting to `digest::digest(list())`), sharing
 comments across modules that produce the same state digest (include
-`module_id` in `state_key` to isolate per module). Passing
+`module_id` in `state_key` to isolate per module). The names of named
+lists are sorted before hashing, so `list(a = 1, b = 2)` and
+`list(b = 2, a = 1)` give the same digest. The value that generated the
+digest is saved next to it in `meta.json` as `state_content`: an empty
+object when there is no state, and `null` for the wildcard. Passing
 `state_key = NA` (or a reactive returning `NA`) acts as a wildcard
 filter that shows comments from all digests (useful for summary or
 meta-analysis modules). Cross-module comments only allow editing the
@@ -56,7 +60,8 @@ enable_comments(
   exclude_selectors = character(),
   max_html_chars = 20000L,
   on_comment = NULL,
-  inject = "auto"
+  inject = "auto",
+  auto_tags = NULL
 )
 
 disable_comments(session = shiny::getDefaultReactiveDomain())
@@ -111,10 +116,11 @@ add_comment_tags(
   object (for example `list(subject = input$subject)`), or `NA`. Its
   value is hashed via
   [`digest()`](https://eddelbuettel.github.io/digest/man/digest.html) to
-  scope visible comments to matching application states. Defaults to
-  `NULL`, which uses `digest::digest(list())`. Pass `NA` (or return `NA`
-  from a reactive) as a wildcard filter that matches comments with any
-  digest.
+  scope visible comments to matching application states; the names of
+  named lists are sorted first (nested lists included), so the order of
+  the names does not matter. Defaults to `NULL`, which uses
+  `digest::digest(list())`. Pass `NA` (or return `NA` from a reactive)
+  as a wildcard filter that matches comments with any digest.
 
 - context:
 
@@ -197,6 +203,17 @@ add_comment_tags(
   into `<head>` via
   [`insertUI()`](https://rdrr.io/pkg/shiny/man/insertUI.html). `"auto"`
   injects automatically when running outside a shidashi template.
+
+- auto_tags:
+
+  optional tags added to every new comment, on top of the ones the
+  person chose (for example the subject or project the comment is about,
+  so that comments can be filtered by it). A character vector, or a
+  function `function()` / `function(session)` returning one, evaluated
+  inside
+  [`shiny::isolate()`](https://rdrr.io/pkg/shiny/man/isolate.html) when
+  a comment is created. Editing a comment never adds them back, so a
+  person may remove them.
 
 - digest:
 

@@ -36,6 +36,12 @@
   pages remove the shared input data kept in the browser once it is more
   than a day old, and keep at most the 1000 newest entries. Each
   dashboard visit can add an entry, and none was ever removed
+- [`enable_comments()`](https://dipterix.org/shidashi/reference/comments.md)
+  gains `auto_tags`: tags added to every new comment on top of the ones
+  the person chose, given as a character vector or as a function called
+  when the comment is created. Use it to tag comments with, for example,
+  the subject they are about, so the comments panel can filter by it.
+  Editing a comment does not add the tags back
 
 ## shidashi 0.3.1
 

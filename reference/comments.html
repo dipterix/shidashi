@@ -14,7 +14,12 @@ demand.
 Comments are filtered automatically by the digest()
 hash of state_key (defaulting to digest::digest(list())),
 sharing comments across modules that produce the same state digest (include
-module_id in state_key to isolate per module). Passing
+module_id in state_key to isolate per module). The names of
+named lists are sorted before hashing, so list(a = 1, b = 2) and
+list(b = 2, a = 1) give the same digest. The value that generated
+the digest is saved next to it in meta.json as
+state_content: an empty object when there is no state, and
+null for the wildcard. Passing
 state_key = NA (or a reactive returning NA) acts as a wildcard
 filter that shows comments from all digests (useful for summary or
 meta-analysis modules). Cross-module comments only allow editing the comment
@@ -40,7 +45,12 @@ demand.
 Comments are filtered automatically by the digest()
 hash of state_key (defaulting to digest::digest(list())),
 sharing comments across modules that produce the same state digest (include
-module_id in state_key to isolate per module). Passing
+module_id in state_key to isolate per module). The names of
+named lists are sorted before hashing, so list(a = 1, b = 2) and
+list(b = 2, a = 1) give the same digest. The value that generated
+the digest is saved next to it in meta.json as
+state_content: an empty object when there is no state, and
+null for the wildcard. Passing
 state_key = NA (or a reactive returning NA) acts as a wildcard
 filter that shows comments from all digests (useful for summary or
 meta-analysis modules). Cross-module comments only allow editing the comment
@@ -101,7 +111,12 @@ demand.</p>
 <p>Comments are filtered automatically by the <code><a href="https://eddelbuettel.github.io/digest/man/digest.html" class="external-link">digest()</a></code>
 hash of <code>state_key</code> (defaulting to <code>digest::digest(list())</code>),
 sharing comments across modules that produce the same state digest (include
-<code>module_id</code> in <code>state_key</code> to isolate per module). Passing
+<code>module_id</code> in <code>state_key</code> to isolate per module). The names of
+named lists are sorted before hashing, so <code>list(a = 1, b = 2)</code> and
+<code>list(b = 2, a = 1)</code> give the same digest. The value that generated
+the digest is saved next to it in <code class="file">meta.json</code> as
+<code>state_content</code>: an empty object when there is no state, and
+<code>null</code> for the wildcard. Passing
 <code>state_key = NA</code> (or a reactive returning <code>NA</code>) acts as a wildcard
 filter that shows comments from all digests (useful for summary or
 meta-analysis modules). Cross-module comments only allow editing the comment
@@ -139,7 +154,8 @@ unlimited).</p>
 <span>  exclude_selectors <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/character.html" class="external-link">character</a></span><span class="op">(</span><span class="op">)</span>,</span>
 <span>  max_html_chars <span class="op">=</span> <span class="fl">20000L</span>,</span>
 <span>  on_comment <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  inject <span class="op">=</span> <span class="st">"auto"</span></span>
+<span>  inject <span class="op">=</span> <span class="st">"auto"</span>,</span>
+<span>  auto_tags <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span>
 <span></span>
 <span><span class="fu">disable_comments</span><span class="op">(</span>session <span class="op">=</span> <span class="fu">shiny</span><span class="fu">::</span><span class="fu"><a href="https://rdrr.io/pkg/shiny/man/domains.html" class="external-link">getDefaultReactiveDomain</a></span><span class="op">(</span><span class="op">)</span><span class="op">)</span></span>
@@ -193,7 +209,9 @@ Merged with any tags already saved on disk.</p></dd>
 or function <code>function()</code> / <code>function(session)</code> returning a state
 object (for example <code>list(subject = input$subject)</code>), or <code>NA</code>.
 Its value is hashed via <code><a href="https://eddelbuettel.github.io/digest/man/digest.html" class="external-link">digest()</a></code> to scope visible
-comments to matching application states. Defaults to <code>NULL</code>, which
+comments to matching application states; the names of named lists are
+sorted first (nested lists included), so the order of the names does not
+matter. Defaults to <code>NULL</code>, which
 uses <code>digest::digest(list())</code>. Pass <code>NA</code> (or return <code>NA</code>
 from a reactive) as a wildcard filter that matches comments with any
 digest.</p></dd>
@@ -275,6 +293,15 @@ invoked after <code>"add"</code>, <code>"update"</code>, or <code>"delete"</code
 <code><a href="use_comments.html">use_comments()</a></code> into <code>&lt;head&gt;</code> via
 <code><a href="https://rdrr.io/pkg/shiny/man/insertUI.html" class="external-link">insertUI()</a></code>. <code>"auto"</code> injects automatically when
 running outside a <span class="pkg">shidashi</span> template.</p></dd>
+
+
+<dt id="arg-auto-tags">auto_tags<a class="anchor" aria-label="anchor" href="#arg-auto-tags"></a></dt>
+<dd><p>optional tags added to every new comment, on top of the
+ones the person chose (for example the subject or project the comment is
+about, so that comments can be filtered by it). A character vector, or a
+function <code>function()</code> / <code>function(session)</code> returning one,
+evaluated inside <code><a href="https://rdrr.io/pkg/shiny/man/isolate.html" class="external-link">shiny::isolate()</a></code> when a comment is created.
+Editing a comment never adds them back, so a person may remove them.</p></dd>
 
 
 <dt id="arg-digest">digest<a class="anchor" aria-label="anchor" href="#arg-digest"></a></dt>
