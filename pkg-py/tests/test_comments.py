@@ -6,6 +6,7 @@ registered-only I/O labels, delete, path-traversal protection, and standalone in
 from __future__ import annotations
 
 import base64
+import json
 import re
 from pathlib import Path
 
@@ -94,7 +95,7 @@ def test_enable_comments_creates_self_contained_folder_and_keeps_ram_light(
     assert len(configs) == 1
     assert configs[0]["enabled"] is True
     assert configs[0]["author"] == "alice"
-    assert configs[0]["digest"] == _compute_comment_digest(None)
+    assert configs[0]["digest"] == _compute_comment_digest(None)[0]
     assert configs[0]["tags"] == ["bug", "question"]
     assert configs[0]["comments"] == []
 
@@ -190,7 +191,7 @@ def test_enable_comments_creates_self_contained_folder_and_keeps_ram_light(
     assert re.fullmatch(r"comment-[0-9]{6}T[0-9]{6}-[a-z0-9]{4}", s.id)
     assert s.author == "alice"
     assert s.module_id == "demo"
-    assert s.digest == _compute_comment_digest(None)
+    assert s.digest == _compute_comment_digest(None)[0]
     assert s.archived is False
     assert s.comment == "Threshold cuts off setosa points."
     assert s.tags == ("bug", "New Tag")
@@ -206,6 +207,8 @@ def test_enable_comments_creates_self_contained_folder_and_keeps_ram_light(
     assert (cdir / "content.md").is_file()
     assert (cdir / "screenshot.png").is_file()
     assert (cdir / "meta.json").is_file()
+    # No state key: state_content is saved as an empty JSON object
+    assert json.loads((cdir / "meta.json").read_text(encoding="utf-8"))["state_content"] == {}
     assert (cdir / "figures" / "figure-01-demo-brain_viewer.png").is_file()
     assert (cdir / "tables" / "table-01-demo-sales_table.csv").is_file()
     assert (tmp_path / "tags.json").is_file()
@@ -310,8 +313,8 @@ def test_state_key_digest_filtering_and_auto_archiving_across_app_restarts(
         ),
     )
 
-    d1 = _compute_comment_digest({"subject": "sub-01"})
-    d2 = _compute_comment_digest({"subject": "sub-02"})
+    d1 = _compute_comment_digest({"subject": "sub-01"})[0]
+    d2 = _compute_comment_digest({"subject": "sub-02"})[0]
 
     with reactive.isolate():
         c_sub1 = shidashi.get_comments(session=scoped1)
@@ -319,6 +322,23 @@ def test_state_key_digest_filtering_and_auto_archiving_across_app_restarts(
     assert c_sub1[0].digest == d1
     assert c_sub1[0].archived is False
     c1_id = c_sub1[0].id
+
+    # The content that generated the digest is saved next to it in meta.json
+    meta1 = json.loads((c_sub1[0].path / "meta.json").read_text(encoding="utf-8"))
+    assert meta1["state_content"] == {"subject": "sub-01"}
+
+    # The order of keys (nested dicts included) changes neither the digest nor
+    # the saved content
+    key_ab = _compute_comment_digest({"a": 1, "b": {"d": "x", "c": 2}})
+    key_ba = _compute_comment_digest({"b": {"c": 2, "d": "x"}, "a": 1})
+    assert key_ab == key_ba
+    assert list(key_ba[1]) == ["a", "b"]
+    assert list(key_ba[1]["b"]) == ["c", "d"]
+    assert _compute_comment_digest({"a": 1, "b": 2})[0] != _compute_comment_digest({"a": 2, "b": 1})[0]
+    # Lists keep their order: position is content
+    assert _compute_comment_digest([1, 2])[0] != _compute_comment_digest([2, 1])[0]
+    # A state key that is not a dict is saved as it is
+    assert _compute_comment_digest("sub-01")[1] == "sub-01"
 
     # Switch reactive input to sub-02 -> sub-01 comment disappears
     run_in_session(scoped1, lambda: sess1.input[ResolvedId("demo-subject")]._set("sub-02"))
@@ -891,6 +911,10 @@ def test_wildcard_state_key_and_max_comments(make_template, tmp_path: Path):
         own = [c for c in meta_all if c.module_id == "summary_mod"]
         assert len(own) == 1
         assert own[0].digest == "*"
+        # Wildcard: state_content is saved as JSON null
+        meta_own = json.loads((own[0].path / "meta.json").read_text(encoding="utf-8"))
+        assert "state_content" in meta_own
+        assert meta_own["state_content"] is None
         # Reload mod_a store to ensure "*" comment does not leak into sub-02 filter
         mod_a_store = shidashi._comments._session_state(scoped_a)
         assert mod_a_store is not None

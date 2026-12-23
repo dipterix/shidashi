@@ -154,6 +154,13 @@ test_that("enable_comments sends config, stores self-contained folder on disk, a
   rec <- read_comment(s$id, session = mock$session)
   expect_identical(rec$author, "alice")
   expect_identical(rec$digest, digest::digest(list()))
+  # No state key: `state_content` is saved as an empty JSON object
+  expect_identical(rec$state_content, structure(list(), names = character(0)))
+  expect_match(
+    paste(readLines(file.path(s$path, "meta.json"), warn = FALSE), collapse = "\n"),
+    "\"state_content\": {}",
+    fixed = TRUE
+  )
   expect_identical(rec$module_id, "demo")
   expect_identical(rec$inputs$iris_threshold, 1.25)
   expect_identical(rec$inputs$refresh, 2L)
@@ -239,6 +246,32 @@ test_that("reactive state_key digest filters comments and init_app() auto-archiv
   expect_identical(c_sub1[[1L]]$digest, d1)
   expect_false(isTRUE(c_sub1[[1L]]$archived))
   c1_id <- c_sub1[[1L]]$id
+
+  # The content that generated the digest is saved next to it in meta.json
+  expect_identical(
+    read_comment(c1_id, session = mock1$session)$state_content,
+    list(subject = "sub-01")
+  )
+
+  # The order of names (nested lists included) does not change the digest or
+  # the saved content; keys that are already sorted keep the plain digest
+  key_ab <- compute_comment_digest(list(a = 1, b = list(d = "x", c = 2)))
+  key_ba <- compute_comment_digest(list(b = list(c = 2, d = "x"), a = 1))
+  expect_identical(key_ab$digest, key_ba$digest)
+  expect_identical(key_ab$digest, digest::digest(list(a = 1, b = list(c = 2, d = "x"))))
+  expect_identical(key_ba$content, list(a = 1, b = list(c = 2, d = "x")))
+  expect_false(identical(
+    compute_comment_digest(list(a = 1, b = 2))$digest,
+    compute_comment_digest(list(a = 2, b = 1))$digest
+  ))
+  # Unnamed lists keep their order: position is content
+  expect_false(identical(
+    compute_comment_digest(list(1, 2))$digest,
+    compute_comment_digest(list(2, 1))$digest
+  ))
+  # A state key that is not a list is saved as it is
+  expect_identical(compute_comment_digest("sub-01")$digest, digest::digest("sub-01"))
+  expect_identical(compute_comment_digest("sub-01")$content, "sub-01")
 
   # Switch reactive input to sub-02 -> comment1 must disappear immediately
   mock1$root$setInputs(`demo-subject` = "sub-02", `demo-x` = 20)
@@ -788,6 +821,15 @@ test_that("wildcard state_key = NA matches comments across all digests and max_c
   meta_own <- Filter(function(x) identical(x$module_id, "summary_mod"), meta_all)
   expect_length(meta_own, 1L)
   expect_identical(meta_own[[1L]]$digest, "*")
+  # Wildcard: `state_content` is saved as JSON null
+  rec_own <- read_comment(meta_own[[1L]]$id, session = mock_meta$session)
+  expect_true("state_content" %in% names(rec_own))
+  expect_null(rec_own$state_content)
+  expect_match(
+    paste(readLines(file.path(meta_own[[1L]]$path, "meta.json"), warn = FALSE), collapse = "\n"),
+    "\"state_content\": null",
+    fixed = TRUE
+  )
   expect_length(shiny::isolate(get_comments(session = mock_a$session)), 1L)
 
   # Dynamic reactive state_key can switch between specific digest and NA wildcard
@@ -884,4 +926,111 @@ test_that("comment_path resolves relative to app root or directly when absolute"
     st <- enable_comments(session = mock$session, inject = FALSE)
   })
   expect_identical(st$path, file.path(norm_root, "custom_comments"))
+})
+
+test_that("auto_tags are added to new comments only, after the tags the person chose", {
+  add_comment <- function(mock, comment, tags = list()) {
+    mock$root$setInputs(`@shidashi_comment_action@` = list(
+      action = "add",
+      comment = comment,
+      tags = tags,
+      selection = list(mode = "element", text = "Hello", html = "<p>Hello</p>",
+                       markdown = "Hello", css_selector = "#demo-p"),
+      screenshot = list(mime_type = "image/png", data_base64 = TINY_PNG_B64),
+      shiny_elements = list(inputs = list(), outputs = list())
+    ))
+    mock$root$flushReact()
+  }
+  find_comment <- function(mock, comment) {
+    items <- shiny::isolate(get_comments(session = mock$session))
+    items <- Filter(function(x) identical(x$comment, comment), items)
+    expect_length(items, 1L)
+    items[[1L]]
+  }
+
+  # 1. Function form: called with the session each time a comment is created
+  storage_dir <- withr::local_tempdir()
+  mock <- make_comment_mock_session("demo")
+  mock$root$setInputs(`demo-subject` = "YAB")
+  shiny::withReactiveDomain(mock$session, {
+    enable_comments(
+      session = mock$session,
+      storage_path = storage_dir,
+      auto_tags = function(session) {
+        c(sprintf("sub-%s", session$input$subject), "proj-demo")
+      },
+      inject = FALSE
+    )
+  })
+
+  # Chosen tags come first; an auto tag the person already chose (in any
+  # letter case) is not repeated
+  add_comment(mock, "First", tags = list("bug", "SUB-yab"))
+  s1 <- find_comment(mock, "First")
+  expect_identical(s1$tags, c("bug", "SUB-yab", "proj-demo"))
+  expect_identical(
+    unlist(read_comment(s1$id, session = mock$session)$tags),
+    c("bug", "SUB-yab", "proj-demo")
+  )
+  # Saved once: a new comment is not marked as edited
+  expect_identical(s1$updated_at, s1$created_at)
+  # The auto tags join the tag catalog, so they are offered as filters
+  expect_identical(
+    shiny::isolate(get_comment_tags(session = mock$session)),
+    c("bug", "SUB-yab", "proj-demo")
+  )
+
+  # The function sees the state at the time the comment is created
+  mock$root$setInputs(`demo-subject` = "YCD")
+  add_comment(mock, "Second")
+  s2 <- find_comment(mock, "Second")
+  expect_identical(s2$tags, c("sub-YCD", "proj-demo"))
+  by_tag <- shiny::isolate(get_comments(session = mock$session, tags = "sub-ycd"))
+  expect_length(by_tag, 1L)
+  expect_identical(by_tag[[1L]]$id, s2$id)
+
+  # Editing a comment never adds an auto tag back
+  mock$root$setInputs(`@shidashi_comment_action@` = list(
+    action = "update",
+    id = s2$id,
+    comment = "Second, edited",
+    tags = list("proj-demo"),
+    refresh_snapshot = FALSE
+  ))
+  mock$root$flushReact()
+  expect_identical(
+    unlist(read_comment(s2$id, session = mock$session)$tags),
+    "proj-demo"
+  )
+
+  # 2. Character form: normalized like any other tag
+  storage_chr <- withr::local_tempdir()
+  mock_chr <- make_comment_mock_session("demo")
+  shiny::withReactiveDomain(mock_chr$session, {
+    enable_comments(
+      session = mock_chr$session,
+      storage_path = storage_chr,
+      auto_tags = c(" fixed   tag ", NA, ""),
+      inject = FALSE
+    )
+  })
+  add_comment(mock_chr, "Third")
+  expect_identical(find_comment(mock_chr, "Third")$tags, "fixed tag")
+
+  # 3. A failing function adds no tag, and the comment is still saved
+  storage_err <- withr::local_tempdir()
+  mock_err <- make_comment_mock_session("demo")
+  shiny::withReactiveDomain(mock_err$session, {
+    enable_comments(
+      session = mock_err$session,
+      storage_path = storage_err,
+      auto_tags = function() stop("no subject loaded"),
+      inject = FALSE
+    )
+  })
+  expect_warning(
+    add_comment(mock_err, "Fourth", tags = list("bug")),
+    "auto_tags callback failed: no subject loaded"
+  )
+  expect_identical(find_comment(mock_err, "Fourth")$tags, "bug")
 })

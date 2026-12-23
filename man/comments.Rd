@@ -33,7 +33,8 @@ enable_comments(
   exclude_selectors = character(),
   max_html_chars = 20000L,
   on_comment = NULL,
-  inject = "auto"
+  inject = "auto",
+  auto_tags = NULL
 )
 
 disable_comments(session = shiny::getDefaultReactiveDomain())
@@ -74,7 +75,9 @@ Merged with any tags already saved on disk.}
 or function \code{function()} / \code{function(session)} returning a state
 object (for example \code{list(subject = input$subject)}), or \code{NA}.
 Its value is hashed via \code{\link[digest]{digest}()} to scope visible
-comments to matching application states. Defaults to \code{NULL}, which
+comments to matching application states; the names of named lists are
+sorted first (nested lists included), so the order of the names does not
+matter. Defaults to \code{NULL}, which
 uses \code{digest::digest(list())}. Pass \code{NA} (or return \code{NA}
 from a reactive) as a wildcard filter that matches comments with any
 digest.}
@@ -131,6 +134,13 @@ invoked after \code{"add"}, \code{"update"}, or \code{"delete"}.}
 \code{\link[shiny]{insertUI}()}. \code{"auto"} injects automatically when
 running outside a \pkg{shidashi} template.}
 
+\item{auto_tags}{optional tags added to every new comment, on top of the
+ones the person chose (for example the subject or project the comment is
+about, so that comments can be filtered by it). A character vector, or a
+function \code{function()} / \code{function(session)} returning one,
+evaluated inside \code{shiny::isolate()} when a comment is created.
+Editing a comment never adds them back, so a person may remove them.}
+
 \item{digest}{optional state digest filter for \code{get_comments()};
 defaults to the active session's current state digest, or pass \code{NA} /
 \code{"all"} to include all digests.}
@@ -168,7 +178,12 @@ demand.
 Comments are filtered automatically by the \code{\link[digest]{digest}()}
 hash of \code{state_key} (defaulting to \code{digest::digest(list())}),
 sharing comments across modules that produce the same state digest (include
-\code{module_id} in \code{state_key} to isolate per module). Passing
+\code{module_id} in \code{state_key} to isolate per module). The names of
+named lists are sorted before hashing, so \code{list(a = 1, b = 2)} and
+\code{list(b = 2, a = 1)} give the same digest. The value that generated
+the digest is saved next to it in \file{meta.json} as
+\code{state_content}: an empty object when there is no state, and
+\code{null} for the wildcard. Passing
 \code{state_key = NA} (or a reactive returning \code{NA}) acts as a wildcard
 filter that shows comments from all digests (useful for summary or
 meta-analysis modules). Cross-module comments only allow editing the comment

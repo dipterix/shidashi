@@ -20,7 +20,10 @@ demand via ``session.dynamic_route()``.
 
 Filtering & lifecycle:
   - State digest (``state_key``): comments are stamped with a deterministic
-    digest of a reactive state key (default: digest of ``{}``). Passing ``"*"``
+    digest of a reactive state key (default: digest of ``{}``). Keys are
+    sorted before hashing, so their order does not matter. The value that
+    generated the digest is saved as ``state_content`` in ``meta.json``
+    (``{}`` when there is no state, ``null`` for the wildcard). Passing ``"*"``
     (or ``...`` / ``float("nan")``, or a callable returning one) acts as a
     wildcard filter matching comments with any digest (e.g. for meta-analysis /
     summary modules; mirrors R's ``state_key = NA``). Comments are filtered by
@@ -117,18 +120,25 @@ def _default_comment_digest() -> str:
 
 def _compute_comment_digest(
     state_key: StateKeyProvider, session: Session | None = None
-) -> str:
+) -> tuple[str, Any]:
+    """Return ``(digest, content)``.
+
+    ``content`` is the JSON value that generated ``digest``, saved as
+    ``state_content`` in ``meta.json``: ``{}`` when there is no state and
+    ``None`` (JSON ``null``) for the wildcard. Keys are sorted, so the order
+    of the keys changes neither the digest nor the content.
+    """
     if state_key is None:
-        return _default_comment_digest()
+        return _default_comment_digest(), {}
     if _is_wildcard_state_key(state_key):
-        return _WILDCARD_DIGEST
+        return _WILDCARD_DIGEST, None
     if callable(state_key):
         params = inspect.signature(state_key).parameters
         val: object = state_key() if len(params) == 0 else state_key(session)
         if val is None:
-            return _default_comment_digest()
+            return _default_comment_digest(), {}
         if _is_wildcard_state_key(val):
-            return _WILDCARD_DIGEST
+            return _WILDCARD_DIGEST, None
     else:
         val = state_key
     canonical = json.dumps(
@@ -137,7 +147,8 @@ def _compute_comment_digest(
         separators=(",", ":"),
         ensure_ascii=False,
     )
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
+    digest = hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:32]
+    return digest, json.loads(canonical)
 
 
 def _resolve_max_comments_value(value: object) -> int:
@@ -1216,6 +1227,7 @@ class CommentStore:
         digest: str | None = None,
         app_token: str | None = None,
         author: str | None = None,
+        state_content: Any = None,
     ) -> CommentSummary:
         now = datetime.now().astimezone()
         now_iso = _format_iso_time(now)
@@ -1240,6 +1252,15 @@ class CommentStore:
             if _is_wildcard_digest(digest)
             else ((digest or "").strip() or _default_comment_digest())
         )
+        # The content that generated the digest: null for the wildcard, {}
+        # when there is no state
+        resolved_content: Any
+        if resolved_digest == _WILDCARD_DIGEST:
+            resolved_content = None
+        elif state_content is None:
+            resolved_content = {}
+        else:
+            resolved_content = state_content
         resolved_token = app_token or _resolve_app_token(session)
         resolved_author = (author or "").strip() or _resolve_author(session)
 
@@ -1277,6 +1298,7 @@ class CommentStore:
             "module_id": module_id,
             "session_token": resolved_token,
             "digest": resolved_digest,
+            "state_content": resolved_content,
             "comment": comment_text,
             "tags": tags,
             "developer_context": dev_ctx,
@@ -1518,6 +1540,7 @@ class _SessionCommentState:
     module_id: str | None
     app_token: str
     digest: str
+    state_content: Any
     digest_val: reactive.Value[str]
     config_fn: Callable[[], dict[str, object]]
     push_sync: Callable[[], None]
@@ -1662,7 +1685,9 @@ def enable_comments(
     ``app.root`` or used as-is if absolute; ``./comments/`` standalone),
     filtered by the digest of ``state_key`` (pass ``"*"``, ``...``, or
     ``float("nan")`` for a wildcard filter matching all digests), and
-    automatically archived across app restarts. The UI displays at most
+    automatically archived across app restarts. Each comment's ``meta.json``
+    holds the digest and, as ``state_content``, the value that generated it
+    (``{}`` when there is no state, ``null`` for the wildcard). The UI displays at most
     ``App.max_comments`` (default 40) comments at a time.
 
     When ``enabled`` is ``None`` (default), resolves via
@@ -1714,9 +1739,9 @@ def enable_comments(
 
     try:
         with reactive.isolate():
-            initial_digest = _compute_comment_digest(state_key, session)
+            initial_digest, initial_content = _compute_comment_digest(state_key, session)
     except (SilentException, RuntimeError):
-        initial_digest = _default_comment_digest()
+        initial_digest, initial_content = _compute_comment_digest(None)
 
     existing_state = _SESSION_STATES.get(root)
     screenshot_url: str | None = None
@@ -1758,6 +1783,7 @@ def enable_comments(
         module_id=module_id,
         app_token=app_token,
         digest=initial_digest,
+        state_content=initial_content,
         digest_val=digest_val,
         config_fn=dict,
         push_sync=lambda: None,
@@ -1822,9 +1848,10 @@ def enable_comments(
 
         @reactive.effect(session=session)
         def _on_state_key_change() -> None:
-            new_digest = _compute_comment_digest(state_key, session)
+            new_digest, new_content = _compute_comment_digest(state_key, session)
             if new_digest != state.digest:
                 state.digest = new_digest
+                state.state_content = new_content
                 state.digest_val.set(new_digest)
                 state.push_sync()
 
@@ -1851,6 +1878,7 @@ def enable_comments(
                     session,
                     cur_opts,
                     digest=state.digest,
+                    state_content=state.state_content,
                     app_token=state.app_token,
                 )
             elif action == "update":

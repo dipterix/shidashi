@@ -18,7 +18,11 @@
 #
 # Filtering & lifecycle:
 #   - State digest (`state_key`): comments are stamped with `digest::digest()`
-#     of a reactive state key (default `digest::digest(list())`). Passing `NA`
+#     of a reactive state key (default `digest::digest(list())`). Names of
+#     named lists are sorted first, so list(a = 1, b = 2) and
+#     list(b = 2, a = 1) share a digest. The value that generated the digest
+#     is saved as `state_content` in meta.json (`{}` when there is no state,
+#     `null` for the wildcard). Passing `NA`
 #     (or a reactive returning `NA`) acts as a wildcard filter matching all
 #     comments regardless of digest (e.g. for meta-analysis / summary modules).
 #     Comments are filtered by `digest` only so pipeline modules sharing source
@@ -57,12 +61,20 @@ is_wildcard_digest <- function(x) {
     identical(x, WILDCARD_COMMENT_DIGEST)
 }
 
+# Returns `list(digest = , content = )`. `content` is the JSON-ready value
+# that generated `digest`, saved as `state_content` in meta.json: a named
+# empty list (`{}`) when there is no state, `NULL` (`null`) for the wildcard
 compute_comment_digest <- function(state_key = NULL, session = NULL) {
+  no_state <- list(
+    digest = default_comment_digest(),
+    content = structure(list(), names = character(0))
+  )
+  wildcard <- list(digest = NA_character_, content = NULL)
   if (is.null(state_key)) {
-    return(default_comment_digest())
+    return(no_state)
   }
   if (is_wildcard_state_key(state_key)) {
-    return(NA_character_)
+    return(wildcard)
   }
   val <- if (is.function(state_key)) {
     fmls <- names(formals(state_key))
@@ -75,12 +87,34 @@ compute_comment_digest <- function(state_key = NULL, session = NULL) {
     state_key
   }
   if (is.null(val)) {
-    return(default_comment_digest())
+    return(no_state)
   }
   if (is_wildcard_state_key(val)) {
-    return(NA_character_)
+    return(wildcard)
   }
-  digest::digest(val)
+  # Sort the names of fully named lists (recursively, in C-locale order) so
+  # list(a = 1, b = 2) and list(b = 2, a = 1) give the same digest on any
+  # machine; unnamed or partly named lists keep their order
+  sort_names <- function(x) {
+    if (!is.list(x)) {
+      return(x)
+    }
+    nms <- names(x)
+    if (length(nms) && !anyNA(nms) && all(nzchar(nms))) {
+      ord <- order(nms, method = "radix")
+      # `[]<-` keeps the class and other attributes
+      x[] <- x[ord]
+      names(x) <- nms[ord]
+    }
+    x[] <- lapply(x, sort_names)
+    x
+  }
+  val <- sort_names(val)
+  content <- sanitize_for_json(val)
+  if (is.list(content) && !length(content)) {
+    content <- no_state$content
+  }
+  list(digest = digest::digest(val), content = content)
 }
 
 resolve_max_comments <- function(value = NULL) {
@@ -840,6 +874,33 @@ evaluate_developer_context <- function(context_opt, session) {
   as.character(val)[1L]
 }
 
+# Tags added to every new comment (`auto_tags` of `enable_comments()`): a
+# character vector, or a function called inside `shiny::isolate()` with no
+# argument or with the session. A failing function adds no tag, so the comment
+# is still saved
+evaluate_auto_tags <- function(auto_tags, session) {
+  if (is.null(auto_tags)) return(character(0))
+  val <- if (is.function(auto_tags)) {
+    tryCatch(
+      shiny::isolate({
+        fmls <- names(formals(auto_tags))
+        if (inherits(auto_tags, "reactiveVal") || length(fmls) == 0L) {
+          auto_tags()
+        } else {
+          auto_tags(session)
+        }
+      }),
+      error = function(e) {
+        warning("[shidashi] auto_tags callback failed: ", conditionMessage(e), call. = FALSE)
+        NULL
+      }
+    )
+  } else {
+    auto_tags
+  }
+  normalize_comment_tags(val)
+}
+
 # Build DOM-ID -> label map of registered inputs & outputs for a module so the
 # browser composer can filter to registered elements before saving.
 get_registered_io_map <- function(session, module_id) {
@@ -1339,7 +1400,8 @@ comment_store <- function(path, tags = character()) {
   }
 
   store$add <- function(payload, session, opts = list(),
-                        digest = NULL, app_token = NULL, author = NULL) {
+                        digest = NULL, app_token = NULL, author = NULL,
+                        state_content = NULL) {
     now <- Sys.time()
     now_iso <- format_iso_time(now)
     dir.create(store$path, recursive = TRUE, showWarnings = FALSE)
@@ -1348,7 +1410,12 @@ comment_store <- function(path, tags = character()) {
     dir.create(comment_dir, recursive = TRUE, showWarnings = FALSE)
 
     comment_text <- trimws(paste(as.character(payload$comment %||% ""), collapse = "\n"))
-    tags <- normalize_comment_tags(payload$tags)
+    # Tags the person chose, then the ones `auto_tags` adds (new comments
+    # only: `update()` never re-adds a tag the person removed)
+    tags <- normalize_comment_tags(c(
+      payload$tags,
+      evaluate_auto_tags(opts$auto_tags, session)
+    ))
 
     module_id <- resolve_session_module_id(session)
     mod_info <- if (length(module_id) == 1L && nzchar(module_id)) {
@@ -1362,6 +1429,15 @@ comment_store <- function(path, tags = character()) {
       digest
     } else {
       default_comment_digest()
+    }
+    # The content that generated the digest: `null` for the wildcard, `{}`
+    # when there is no state
+    resolved_content <- if (identical(resolved_digest, WILDCARD_COMMENT_DIGEST)) {
+      NULL
+    } else if (is.null(state_content)) {
+      structure(list(), names = character(0))
+    } else {
+      state_content
     }
     resolved_token <- app_token %||% globals_get_app_session_token(session)
     resolved_author <- if (is.character(author) && length(author) == 1L && nzchar(trimws(author))) {
@@ -1395,6 +1471,7 @@ comment_store <- function(path, tags = character()) {
       module_id = module_id,
       session_token = resolved_token,
       digest = resolved_digest,
+      state_content = resolved_content,
       comment = comment_text,
       tags = as.list(unname(tags)),
       developer_context = dev_ctx,
@@ -1675,7 +1752,12 @@ use_comments <- function() {
 #' Comments are filtered automatically by the \code{\link[digest]{digest}()}
 #' hash of \code{state_key} (defaulting to \code{digest::digest(list())}),
 #' sharing comments across modules that produce the same state digest (include
-#' \code{module_id} in \code{state_key} to isolate per module). Passing
+#' \code{module_id} in \code{state_key} to isolate per module). The names of
+#' named lists are sorted before hashing, so \code{list(a = 1, b = 2)} and
+#' \code{list(b = 2, a = 1)} give the same digest. The value that generated
+#' the digest is saved next to it in \file{meta.json} as
+#' \code{state_content}: an empty object when there is no state, and
+#' \code{null} for the wildcard. Passing
 #' \code{state_key = NA} (or a reactive returning \code{NA}) acts as a wildcard
 #' filter that shows comments from all digests (useful for summary or
 #' meta-analysis modules). Cross-module comments only allow editing the comment
@@ -1696,7 +1778,9 @@ use_comments <- function() {
 #'   or function \code{function()} / \code{function(session)} returning a state
 #'   object (for example \code{list(subject = input$subject)}), or \code{NA}.
 #'   Its value is hashed via \code{\link[digest]{digest}()} to scope visible
-#'   comments to matching application states. Defaults to \code{NULL}, which
+#'   comments to matching application states; the names of named lists are
+#'   sorted first (nested lists included), so the order of the names does not
+#'   matter. Defaults to \code{NULL}, which
 #'   uses \code{digest::digest(list())}. Pass \code{NA} (or return \code{NA}
 #'   from a reactive) as a wildcard filter that matches comments with any
 #'   digest.
@@ -1733,6 +1817,12 @@ use_comments <- function() {
 #'   \code{\link{use_comments}()} into \code{<head>} via
 #'   \code{\link[shiny]{insertUI}()}. \code{"auto"} injects automatically when
 #'   running outside a \pkg{shidashi} template.
+#' @param auto_tags optional tags added to every new comment, on top of the
+#'   ones the person chose (for example the subject or project the comment is
+#'   about, so that comments can be filtered by it). A character vector, or a
+#'   function \code{function()} / \code{function(session)} returning one,
+#'   evaluated inside \code{shiny::isolate()} when a comment is created.
+#'   Editing a comment never adds them back, so a person may remove them.
 #' @param enabled logical; whether comments are enabled for this session.
 #'   Defaults to \code{comments_enabled(session = session)}, which honors
 #'   \code{template_settings$get("enable_comments", TRUE)} and per-module
@@ -1843,7 +1933,8 @@ enable_comments <- function(
   exclude_selectors = character(),
   max_html_chars = 20000L,
   on_comment = NULL,
-  inject = "auto"
+  inject = "auto",
+  auto_tags = NULL
 ) {
   if (is.null(session)) {
     stop("shidashi::enable_comments() must be called inside a Shiny server context.", call. = FALSE)
@@ -1866,16 +1957,18 @@ enable_comments <- function(
   opts <- list(
     context = context,
     exclude_inputs = as.character(exclude_inputs),
-    on_comment = on_comment
+    on_comment = on_comment,
+    auto_tags = auto_tags
   )
 
   module_id <- resolve_session_module_id(session)
   app_token <- globals_get_app_session_token(session)
 
-  initial_digest <- tryCatch(
+  initial_state <- tryCatch(
     shiny::isolate(compute_comment_digest(state_key, session)),
-    error = function(e) default_comment_digest()
+    error = function(e) compute_comment_digest(NULL)
   )
+  initial_digest <- initial_state$digest
 
   # Attach store, state & options on session$userData
   token <- session$token %||% rand_string(8L)
@@ -1897,6 +1990,7 @@ enable_comments <- function(
   state$app_token <- app_token
   state$state_key <- state_key
   state$digest <- initial_digest
+  state$state_content <- initial_state$content
   if (!is.function(state$digest_val)) {
     state$digest_val <- shiny::reactiveVal(initial_digest)
   } else {
@@ -1980,10 +2074,11 @@ enable_comments <- function(
   # Reactive state observer: re-computes digest and pushes filtered comments
   if (is.function(state_key)) {
     state$state_obs <- safe_observe({
-      new_digest <- compute_comment_digest(state$state_key, session)
-      if (!identical(new_digest, state$digest)) {
-        state$digest <- new_digest
-        state$digest_val(new_digest)
+      new_state <- compute_comment_digest(state$state_key, session)
+      if (!identical(new_state$digest, state$digest)) {
+        state$digest <- new_state$digest
+        state$state_content <- new_state$content
+        state$digest_val(new_state$digest)
         state$push_sync()
       }
     }, domain = session, label = "shidashi comment state key")
@@ -2005,6 +2100,7 @@ enable_comments <- function(
           session = session,
           opts = cur_opts,
           digest = state$digest,
+          state_content = state$state_content,
           app_token = state$app_token
         ),
         "update" = st$update(
