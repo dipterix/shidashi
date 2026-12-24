@@ -2,7 +2,7 @@
 // the npm scripts in the root package.json work whether or not the shell has
 // activated it:
 //
-//   node tools/venv.mjs <command> [args...]
+//   node devs/tools/venv.mjs <command> [args...]
 //
 // The environment is the active one ($VIRTUAL_ENV) when there is one, else
 // .venv in the repository root. Like the venv's activate script, this puts the
@@ -14,14 +14,14 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..');
 const venv = process.env.VIRTUAL_ENV || path.join(root, '.venv');
 const windows = process.platform === 'win32';
 const bin = path.join(venv, windows ? 'Scripts' : 'bin');
 
 const [command, ...args] = process.argv.slice(2);
 if (!command) {
-  console.error('Usage: node tools/venv.mjs <command> [args...]');
+  console.error('Usage: node devs/tools/venv.mjs <command> [args...]');
   process.exit(2);
 }
 if (!existsSync(path.join(bin, windows ? 'python.exe' : 'python'))) {

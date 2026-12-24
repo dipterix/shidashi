@@ -340,7 +340,8 @@ def test_as_character():
 def test_r_templates_parse():
     if not R_TEMPLATES.is_dir():
         pytest.skip("inst/builtin-templates is not present")
-    files = [p for p in R_TEMPLATES.rglob("*.html") if "www" not in p.relative_to(R_TEMPLATES).parts]
+    skipped = {"www", "node_modules"}
+    files = [p for p in R_TEMPLATES.rglob("*.html") if skipped.isdisjoint(p.relative_to(R_TEMPLATES).parts)]
     assert len(files) > 20
     for path in files:
         for kind, source, line in split_template(path.read_text(encoding="utf-8")):

@@ -2,7 +2,6 @@ import * as esbuild from 'esbuild';
 import { sassPlugin } from 'esbuild-sass-plugin';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { sync } from './sync.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isWatch = process.argv.includes('--watch');
@@ -15,9 +14,7 @@ const buildOptions = {
     path.resolve(__dirname, 'src/comments-standalone.scss'),
   ],
   bundle: true,
-  // Not committed: sync.mjs copies the build into the R package, and the
-  // Python package's build copies it from there
-  outdir: path.resolve(__dirname, 'dist/shidashi'),
+  outdir: path.resolve(__dirname, 'www/shidashi'),
   // JS goes to js/, CSS goes to css/
   entryNames: '[ext]/[name]',
   format: 'iife',
@@ -41,19 +38,6 @@ const buildOptions = {
       },
     },
     sassPlugin(),
-    // After every successful build (and rebuild in watch mode), copy the
-    // output into both packages
-    {
-      name: 'sync-packages',
-      setup(build) {
-        build.onEnd((result) => {
-          if (result.errors.length > 0) return;
-          const { ok, problems } = sync();
-          for (const problem of problems) console.error(`sync: ${problem}`);
-          if (!ok) process.exitCode = 1;
-        });
-      },
-    },
   ],
   loader: {
     '.woff': 'file',

@@ -1,10 +1,9 @@
-# The browser bundle, its images and the MCP proxy have one source each (js/
-# and mcp-proxy/); js/sync.mjs copies the bundle and the images into inst/,
-# and the proxy into inst/ and pkg-py/, and the copies are committed (the
-# Python build copies R's bundle, see pkg-py/hatch_build.py). This check
-# fails when a copy is out of date, or when a
-# clean build from the locked dependencies gives files other than the
-# committed ones.
+# The browser code of the bslib-bare template and of the stream-viz widget is
+# built from inst/builtin-templates/bslib-bare/src/ and inst/stream-viz-src/ into
+# inst/, and the built files are committed (the Python build copies R's, see
+# pkg-py/hatch_build.py). This check fails when a clean build from the locked
+# dependencies gives files other than the committed ones, or when the Python
+# package's copy of the MCP proxy differs from R's, which is the one to edit.
 name: assets-check
 
 on:
@@ -26,18 +25,18 @@ jobs:
         with:
           node-version: 22
 
-      - name: Package copies match their sources
-        run: node js/sync.mjs --check
+      - name: The Python package has R's MCP proxy
+        run: cmp inst/mcp-proxy/shidashi-proxy.mjs pkg-py/src/shidashi/mcp-proxy/shidashi-proxy.mjs
 
       - name: Install the locked build dependencies
         run: |
-          npm ci --prefix js
-          npm ci --prefix js/stream-viz
+          npm ci --prefix inst/builtin-templates/bslib-bare
+          npm ci --prefix inst/stream-viz-src
 
       - name: Build
         run: |
-          npm run build --prefix js
-          npm run build --prefix js/stream-viz
+          npm run build --prefix inst/builtin-templates/bslib-bare
+          npm run build --prefix inst/stream-viz-src
 
       - name: The build gives the committed files
         run: |

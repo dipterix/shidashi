@@ -6,8 +6,7 @@
   "scripts": {
     "build": "node esbuild.config.mjs",
     "watch": "node esbuild.config.mjs --watch",
-    "sync": "node sync.mjs",
-    "test": "node sync.mjs --check",
+    "test": "Rscript -e 'shidashi::render(\".\")'",
     "postinstall": "echo 'Run npm run build to compile assets'"
   },
   "dependencies": {

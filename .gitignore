@@ -26,10 +26,9 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 /dist/
-/build/
 
-# Browser build output; js/sync.mjs copies it into inst/
-/js/dist/
+# Copies of files the repository no longer uses, kept on disk only
+/old/
 
 # R's bslib-bare files that the Python build copies into pkg-py
 # (pkg-py/hatch_build.py; the list is in pyproject.toml)

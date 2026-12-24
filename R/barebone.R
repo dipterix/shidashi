@@ -218,8 +218,12 @@ create_barebone_bslib <- function(path) {
   }
   fs <- list.files(src, full.names = TRUE, recursive = FALSE, all.files = FALSE,
                    no.. = TRUE, include.dirs = TRUE)
-  # Exclude node_modules, src, lock files, comments, and logs from copy
-  fs <- fs[!basename(fs) %in% c("node_modules", "src", "package-lock.json", "comments", "logs")]
+  # Exclude node_modules, src, JavaScript build files, comments, and logs from
+  # copy
+  fs <- fs[!basename(fs) %in% c(
+    "node_modules", "src", "package.json", "package-lock.json",
+    "esbuild.config.mjs", "comments", "logs"
+  )]
   file.copy(
     from = fs,
     to = path,

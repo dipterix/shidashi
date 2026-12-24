@@ -9,13 +9,11 @@
 ^\.superpowers$
 ^pkg-py$
 ^pyproject\.toml$
-^js$
-^mcp-proxy$
 ^package\.json$
 ^package-lock\.json$
-^tools$
+^devs$
+^old$
 ^dist$
-^build$
 ^BUGS\.md$
 node_modules$
 ^LICENSE\.md$
@@ -29,6 +27,8 @@ node_modules$
 ^inst/builtin-templates/AdminLTE3-bare/src
 ^inst/builtin-templates/AdminLTE3-bare/www/shidashi/js/shidashi\.js\.map$
 ^inst/builtin-templates/AdminLTE3-bare/www/bootstrap/js/bootstrap\.bundle\.min\.js\.map$
+^inst/builtin-templates/bslib-bare/node_modules
+^inst/builtin-templates/bslib-bare/src
 ^inst/builtin-templates/bslib-bare/www/shidashi/js/index\.js\.map$
 ^inst/builtin-templates/bslib-bare/www/shidashi/css/shidashi\.css\.map$
 ^inst/builtin-templates/bslib-bare/www/shidashi/js/comments-standalone\.js\.map$
@@ -36,6 +36,7 @@ node_modules$
 (^|/)comments(/|$)
 ^inst/builtin-templates/bslib-bare/www/stream$
 ^inst/screenshots$
+^inst/stream-viz-src$
 ^cran-comments\.md$
 ^CRAN-RELEASE$
 ^ui\.R$
@@ -44,5 +45,8 @@ node_modules$
 ^TODO.*\.md$
 inst/builtin-templates/[^/\\]+/www/stream$
 ^\.lintr$
+^inst/mcp-proxy/\.claude-plugin$
+^inst/mcp-proxy/\.mcp\.json$
+^inst/mcp-proxy/skills$
 ^inst/builtin-templates/[^/]+/(Rplots\.pdf|_rs_job\.R|global\.R|ui\.R)$
 ^inst/builtin-templates/[^/]+/logs$

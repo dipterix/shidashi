@@ -49,15 +49,15 @@ High; measured. Fixed in commit `dfee56d` on `py`; released versions still have 
 **Basis.**
 
 - `pkg-r/R/globals.R:512-520`, before the fix: the filter `sel <- !startsWith(nms, "@")` is computed, but `inputs <- inputs[sel]` runs only inside `if (length(nms) > 0)`. With no regular inputs, the unfiltered list is sent as `shidashi.cache_session_input`.
-- `js/src/index.js:1877-1880` and `:165-187` (`broadcastSessionData`): the page merges the received inputs into the localStorage key `shidashi-session-<shared_id>`, then writes a notification key.
-- `js/src/index.js:1514-1531`: the other pages of the dashboard answer the notification by sending the whole stored value as their `@shidashi@` input. R parses it at `pkg-r/R/globals.R:549`.
+- `inst/builtin-templates/bslib-bare/src/index.js:1877-1880` and `:165-187` (`broadcastSessionData`): the page merges the received inputs into the localStorage key `shidashi-session-<shared_id>`, then writes a notification key.
+- `inst/builtin-templates/bslib-bare/src/index.js:1514-1531`: the other pages of the dashboard answer the notification by sending the whole stored value as their `@shidashi@` input. R parses it at `pkg-r/R/globals.R:549`.
 - Measured with the R `bslib-bare` app, the dashboard page and one Get Started tab (neither page has a regular input):
   - the first localStorage writes had string lengths 530, 1190, 1114, 2921, 2809 and 6980;
   - within about 4 seconds, the `@shidashi@` value that R sent back reached 4,048,349 characters on the dashboard page and 8,090,263 in the tab;
   - the console then showed `QuotaExceededError: Failed to execute 'setItem' on 'Storage': Setting the value of 'shidashi-session-...' exceeded the quota` and `[shiny] Error on client while running Shiny app`.
 - The same happens with the JS bundle as it was before F1, so F1 did not cause it.
 
-**Difference.** The code means to send only the page's regular inputs, with the module prefix added (`names(inputs) <- session$ns(nms)`). A page without regular inputs should send nothing; the JS already ignores an empty list (`js/src/index.js:170-171`). Instead, such a page sends every internal input.
+**Difference.** The code means to send only the page's regular inputs, with the module prefix added (`names(inputs) <- session$ns(nms)`). A page without regular inputs should send nothing; the JS already ignores an empty list (`inst/builtin-templates/bslib-bare/src/index.js:170-171`). Instead, such a page sends every internal input.
 
 **Consequences.**
 
@@ -83,7 +83,7 @@ Medium; measured. Fixed in commit `68afc30`. No known caller is affected.
 
 - `pkg-r/R/progress.R:115`: `inc()` sends `outputId = session$ns(outputId)`.
 - `pkg-r/R/progress.R:124` (`close()`) and `:143` (`reset()`) send `outputId = outputId`, without the namespace.
-- `js/src/index.js:869-872`: `setProgress()` finds the bar with `document.getElementById()` and returns when nothing matches.
+- `inst/builtin-templates/bslib-bare/src/index.js:869-872`: `setProgress()` finds the bar with `document.getElementById()` and returns when nothing matches.
 - Measured with a stand-in session whose `ns()` adds `mod-`: `inc()`, `reset()` and `close()` sent `mod-bar`, `bar` and `bar`.
 
 **Difference.** All three should address the same bar. Outside a module the namespace adds nothing and all three work; inside a module only `inc()` reaches the bar.
@@ -102,12 +102,12 @@ Medium; measured. Fixed in commit `68afc30`. None found affected: the modules in
 
 - `pkg-r/R/ui-adminlte.R:113-116`: keys other than `order`, `group`, `label`, `icon`, `badge`, `module` and `hidden` become query parameters, and `module` is appended after them, so the link is `?<key>=...&module=<id>&shared_id=...` (the host is removed at `:139`).
 - `pkg-r/R/menu-item.R:88-93`: the module attribute is filled only when the link starts with `?module=`; otherwise it stays `""`.
-- Users of the attribute: `js/src/iframe-manager.js:327` (`showModule()`, which `switch_module()` reaches through `js/src/index.js:219`) and `js/src/sidebar.js:147` (`setActiveByModule()`, called at `js/src/index.js:221` and `:1912`).
+- Users of the attribute: `inst/builtin-templates/bslib-bare/src/iframe-manager.js:327` (`showModule()`, which `switch_module()` reaches through `inst/builtin-templates/bslib-bare/src/index.js:219`) and `inst/builtin-templates/bslib-bare/src/sidebar.js:147` (`setActiveByModule()`, called at `inst/builtin-templates/bslib-bare/src/index.js:221` and `:1912`).
 - Measured with a scratch `modules.yaml` whose module `alpha` has the extra key `tab`: its link `?tab=extra&module=alpha&shared_id=sid` got `shiny-module=""`.
 
 **Difference.** Extra keys are deliberately passed into the link (`ui-adminlte.R:113`), so they look supported. The module id is still in the link, but not where `menu-item.R` looks for it.
 
-**Consequences.** For such a module, `switch_module()`, the tool agents use to show a module, returns `not_found` unless the module's tab is already open, and the sidebar does not highlight the module when it is shown that way. Clicking the link still opens the page: the sidebar's click handler opens any link's `href` in a tab (`js/src/index.js:1535-1545`).
+**Consequences.** For such a module, `switch_module()`, the tool agents use to show a module, returns `not_found` unless the module's tab is already open, and the sidebar does not highlight the module when it is shown that way. Clicking the link still opens the page: the sidebar's click handler opens any link's `href` in a tab (`inst/builtin-templates/bslib-bare/src/index.js:1535-1545`).
 
 **Fix (commit `68afc30`).** `menu_item()` now takes a link as a module link when `module=` is any key of its query (`pkg-r/R/menu-item.R:91`, pattern `^\?(.*&)?module=`). The links keep their order, which the Python port shares (`pkg-py/src/shidashi/_modules.py:203`). With the same `modules.yaml`, the link now gets `shiny-module="alpha"`. Lookalike keys (`xmodule=`, an encoded `&`) and absolute URLs are still not module links, as before. `pkg-r/NEWS.md` has an entry under 0.3.2.
 
@@ -172,7 +172,7 @@ Low; measured. Fixed in commit `fddcb53`, except on Windows.
 **Basis.**
 
 - `pkg-r/R/mcp-http.R:221-237` writes the app record and `logs/server-info.log`, and removes both in `shiny::onStop()`. Otherwise R only kept the 20 newest records (`:123-128`), without checking whether their processes still run.
-- The proxy checks the process of every record whenever it lists apps (`mcp-proxy/shidashi-proxy.mjs:392-428`): `isAlive()` uses `process.kill(pid, 0)` and counts a process of another user as running, and `liveRecords()` deletes the record of a process that has exited. It never touches `logs/server-info.log`.
+- The proxy checks the process of every record whenever it lists apps (`inst/mcp-proxy/shidashi-proxy.mjs:392-428`): `isAlive()` uses `process.kill(pid, 0)` and counts a process of another user as running, and `liveRecords()` deletes the record of a process that has exited. It never touches `logs/server-info.log`.
 - Measured with a scratch cache (`SHIDASHI_CACHE_DIR`): app B started and was killed with SIGKILL; its record and `logs/server-info.log` were still there after app A had started. An earlier test that stopped apps with SIGTERM also left both behind.
 - That earlier test also found that SIGINT did not stop the apps, probably because the test shell started them in the background, where SIGINT is ignored; that part is not about shidashi.
 
@@ -182,7 +182,7 @@ Low; measured. Fixed in commit `fddcb53`, except on Windows.
 
 - Records of killed apps stay until the proxy next lists apps, or until 20 newer records push them out. Users who never run the proxy (most RAVE users do not use agents) keep up to 20 of them.
 - Agents are not misled by these records: the proxy checks the process before it uses a record. An earlier version of this entry said the proxy might take another program on the old port for the dead app; that was wrong.
-- A stale `logs/server-info.log` stays in the app folder until an app starts there again. The RAVE skill's `find-rave.R` probes the address in it and reports "not running (port ... does not answer)" (`mcp-proxy/skills/rave/scripts/find-rave.R:106-119`), so agents are not misled by it either. The skill text says the file exists only while the app runs (`mcp-proxy/skills/rave/SKILL.md:47`).
+- A stale `logs/server-info.log` stays in the app folder until an app starts there again. The RAVE skill's `find-rave.R` probes the address in it and reports "not running (port ... does not answer)" (`inst/mcp-proxy/skills/rave/scripts/find-rave.R:106-119`), so agents are not misled by it either. The skill text says the file exists only while the app runs (`inst/mcp-proxy/skills/rave/SKILL.md:47`).
 
 **Fix (commit `fddcb53`).** When an app starts, `mcp_write_app_record()` now first removes every record whose process has exited, with the `logs/server-info.log` it names, and then applies the 20-record cap (`pkg-r/R/mcp-http.R:125-146`). `mcp_remove_app_files()` gained a `pid` argument (default: this process, `:205-208`) and removes a file only while it still names that process, so an app started since in the same folder keeps its file. `pkg-r/NEWS.md` has an entry under 0.3.2.
 
@@ -258,13 +258,13 @@ Low; measured. Fixed in commit `fddcb53`. Affects browsers that open apps with i
 
 **Why it is an issue.** Each dashboard page load gets a new random `shared_id` (`pkg-r/R/modules.R:430-433`: `rand_string(26)` unless the `shidashi.shared_id` option is set), and the broadcast writes one `shidashi-session-<shared_id>` key for it. The function that removes old keys exists, but nothing calls it.
 
-**Basis.** `js/src/index.js:127-144` defines `cleanLocalStorage()`, which drops keys older than one day (`_storageDuration`, `:31`) and keeps at most 1000. No code in `js/src` calls it, and none did in the commit that first defined it (`b93063b`, 2021). `broadcastSessionData` reads with `ignoreDuration = true` (`:174`), so it never removes old keys either.
+**Basis.** `inst/builtin-templates/bslib-bare/src/index.js:127-144` defines `cleanLocalStorage()`, which drops keys older than one day (`_storageDuration`, `:31`) and keeps at most 1000. No code in `inst/builtin-templates/bslib-bare/src` calls it, and none did in the commit that first defined it (`b93063b`, 2021). `broadcastSessionData` reads with `ignoreDuration = true` (`:174`), so it never removes old keys either.
 
 **Difference.** The one-day duration and the cleanup function suggest keys were meant to expire. They stay until the user clears the site's data.
 
 **Consequences.** Usually small: the first write measured in R1 was 530 characters. Over many page loads, keys pile up for each host and port. With R1 unfixed (released versions), one multi-MB key stays behind and can fill the quota for later sessions (inferred).
 
-**Fix (commit `fddcb53`).** Every page now calls `cleanLocalStorage()` once while it starts (`js/src/index.js:1450-1453`, in `_finalize_initialization()`). Pages inside a frame do too, so a dashboard shown in an IDE viewer also cleans up. Through `fromLocalStorage()` (`:95-125`) the call removes `shidashi-session-*` keys older than one day and keys it cannot read, then keeps the 1000 newest. The notification key `shidashi-session` has no trailing dash, so it is left alone. Both bundles were rebuilt, and `pkg-r/NEWS.md` has an entry under 0.3.2.
+**Fix (commit `fddcb53`).** Every page now calls `cleanLocalStorage()` once while it starts (`inst/builtin-templates/bslib-bare/src/index.js:1450-1453`, in `_finalize_initialization()`). Pages inside a frame do too, so a dashboard shown in an IDE viewer also cleans up. Through `fromLocalStorage()` (`:95-125`) the call removes `shidashi-session-*` keys older than one day and keys it cannot read, then keeps the 1000 newest. The notification key `shidashi-session` has no trailing dash, so it is left alone. Both bundles were rebuilt, and `pkg-r/NEWS.md` has an entry under 0.3.2.
 
 - Browser test, run the same way before and after: one key saved two days earlier and one saved a minute earlier were seeded, then the dashboard was opened, the theme toggled twice and a module tab opened. Before: both keys stayed. After: only the recent one. No console errors either time.
 - One behavior change (read, not run): in a dashboard where no input changed for more than a day, the next page to open removes the shared key. Pages never read that key when they load. They receive it only when another page writes (the `storage` listener, `:1520-1536`), and that write now starts a fresh key with only the writing page's inputs. So a page opened after the cleanup gets the other pages' older inputs only once those pages change an input again. The listener already ignores notifications older than a day (`:1529`), so this matches the one-day lifetime the code sets.
@@ -277,7 +277,7 @@ Low; measured. Found on 2026-12-15 in the M1b browser check. Not fixed: it is fo
 
 **Basis.**
 
-- `ensureShiny()` (`js/src/index.js:44-62`) runs the queued calls only when `document.readyState === 'complete'` and `shiny_connected` is true (`:51-52`). It runs on `shiny:sessioninitialized` (`:2474-2478`) and on each new call; nothing runs it on the window's `load` event.
+- `ensureShiny()` (`inst/builtin-templates/bslib-bare/src/index.js:44-62`) runs the queued calls only when `document.readyState === 'complete'` and `shiny_connected` is true (`:51-52`). It runs on `shiny:sessioninitialized` (`:2474-2478`) and on each new call; nothing runs it on the window's `load` event.
 - `broadcastEvent()` (`:316-333`), which sets `@shidashi_event@`, goes through this queue, and so does the page's reply to the server's `shidashi.get_theme` message (`:1887-1889`, then `_reportTheme()` at `:376-393`). Both packages send `shidashi.get_theme` when a page's session is registered (R twice: `pkg-r/R/globals.R:437` and `:481`; Python once: `pkg-py/src/shidashi/_events.py:123`), and `get_theme()` returns the light default until the reply arrives (`pkg-r/R/globals.R:1065-1077`).
 - Measured with a test browser on a module page opened on its own (`/?module=demo`), three loads per app: `shiny:sessioninitialized` fired while `document.readyState` was still `interactive`, the page reached `complete` afterwards, and none of the six loads sent a theme reply.
 - Measured five seconds after such a load: 4 calls (Python) and 5 calls (R) were still queued: the `@shidashi_focus@` report, the `@shidashi_active_module@` report, the card tab scan, and the theme reply (twice in R). On the dashboard page itself, 1 call (Python) and 3 calls (R) were still queued. Calling `window.shidashi.ensureShiny()` by hand sent the queue, and both apps then redrew the Demo plots in the dark theme.
@@ -358,7 +358,7 @@ Intended (maintainer, 2026-12-15): the 500 page is a debugging aid. Nothing was 
 
 **What was wrong.** shiny.js triggers `shiny:connected` before it sends its `init` message, and shidashi sent its queued inputs on `shiny:connected`. R's Shiny accepts that order. Shiny for Python rejects any input that arrives before `init` with a `ProtocolError` and closes the session.
 
-**Fix.** `js/src/index.js:2459-2473`: `shiny:connected` now only registers the message handlers. The queue is sent on `shiny:sessioninitialized`, which fires after the server's `config` message, and so after `init`. The event exists since R Shiny 1.0.2, and `pkg-r` requires `shiny (>= 1.7.0)`. Both bundles were rebuilt, and `pkg-r/NEWS.md` has an entry under 0.3.2.
+**Fix.** `inst/builtin-templates/bslib-bare/src/index.js:2459-2473`: `shiny:connected` now only registers the message handlers. The queue is sent on `shiny:sessioninitialized`, which fires after the server's `config` message, and so after `init`. The event exists since R Shiny 1.0.2, and `pkg-r` requires `shiny (>= 1.7.0)`. Both bundles were rebuilt, and `pkg-r/NEWS.md` has an entry under 0.3.2.
 
 **Evidence.** The browser test of the Python app went from 6 of 9 checks passing to 9 of 9. The R tests pass (763). Screenshots of the R app with the old and the new bundle are identical except for the moving busy indicator.
 
@@ -380,7 +380,7 @@ Intended (maintainer, 2026-12-15): the 500 page is a debugging aid. Nothing was 
 
 Listed because the project keeps its files ASCII:
 
-- `js/src/index.js`: comments at lines 360, 1109, 1113, 1118, 1445, 1534, 1569, 1585, 1592 and 1610.
+- `inst/builtin-templates/bslib-bare/src/index.js`: comments at lines 360, 1109, 1113, 1118, 1445, 1534, 1569, 1585, 1592 and 1610.
 - Line 53 of both built bundles (`www/shidashi/js/index.js` in each template): the license comment of clipboard.js, which should stay as published.
 - `pkg-r/R/globals.R`: roxygen text at lines 223, 232, 236 and 250, and a comment at line 508.
 - `pkg-r/NEWS.md:152`.
