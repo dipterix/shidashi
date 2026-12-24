@@ -2,11 +2,10 @@
 
 ## shidashi 0.3.2
 
-- The repository now also holds the `Python` package in `pkg-py/`. The
-  `JavaScript` build files (`package.json`, `esbuild.config.mjs`) moved
-  out of the `bslib-bare` template to `js/`, so new projects no longer
-  get them; they could not build there, because the sources were never
-  shipped
+- The repository now also holds the `Python` package in `pkg-py/`. New
+  projects made from the `bslib-bare` template no longer get the
+  `JavaScript` build files (`package.json`, `esbuild.config.mjs`); they
+  could not build there, because the sources were never shipped
 - Dashboard pages send their first inputs after the `Shiny` session has
   started, as `Shiny for Python` requires; `R` apps behave as before
 - With

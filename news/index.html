@@ -34,7 +34,7 @@
 
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.3.2" id="shidashi-032">shidashi 0.3.2<a class="anchor" aria-label="anchor" href="#shidashi-032"></a></h2>
-<ul><li>The repository now also holds the <code>Python</code> package in <code>pkg-py/</code>. The <code>JavaScript</code> build files (<code>package.json</code>, <code>esbuild.config.mjs</code>) moved out of the <code>bslib-bare</code> template to <code>js/</code>, so new projects no longer get them; they could not build there, because the sources were never shipped</li>
+<ul><li>The repository now also holds the <code>Python</code> package in <code>pkg-py/</code>. New projects made from the <code>bslib-bare</code> template no longer get the <code>JavaScript</code> build files (<code>package.json</code>, <code>esbuild.config.mjs</code>); they could not build there, because the sources were never shipped</li>
 <li>Dashboard pages send their first inputs after the <code>Shiny</code> session has started, as <code>Shiny for Python</code> requires; <code>R</code> apps behave as before</li>
 <li>With <code><a href="../reference/register_session.html">enable_input_broadcast()</a></code>, a page that has no inputs of its own, such as the dashboard page, no longer sends <code>shidashi</code>’s internal inputs. It used to store the shared session data inside itself, so the data kept in the browser doubled within seconds until the browser refused to store more</li>
 <li>

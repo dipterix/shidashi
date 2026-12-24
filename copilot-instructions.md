@@ -10,64 +10,59 @@ template under active development is `bslib-bare` at:
 
 The repository holds the R package at the repository root and the Python
 package (a port to Shiny for Python, in progress) in `pkg-py/`. The
-browser code both packages ship is built from `js/`, and the Claude
-plugin (the MCP stdio proxy) is in `mcp-proxy/`. From the repository
-root, `npm run build` builds the browser code and both packages, and
-`npm test` runs every check (see the root `README.md`).
+browser code both packages ship is built in the template folder, and the
+Claude plugin (the MCP stdio proxy) is in `inst/mcp-proxy/`. Developer
+tools are in `devs/tools/`. From the repository root, `npm run build`
+builds the browser code and both packages, and `npm test` runs the R and
+the Python tests (see the root `README.md`).
 
 ## Building the bslib-bare Template
 
 The template uses **esbuild** with esbuild-sass-plugin to bundle JS and
-compile SCSS. The sources are in `js/`.
+compile SCSS.
 
 ### Build command
 
 ``` bash
-cd js && npm run build
+cd inst/builtin-templates/bslib-bare && npm run build
 ```
 
-This single command compiles both: - `js/src/index.js` -\>
-`js/dist/shidashi/js/index.js` (IIFE bundle) - `js/src/shidashi.scss`
--\> `js/dist/shidashi/css/shidashi.css`
+This single command compiles: - `src/index.js` -\>
+`www/shidashi/js/index.js` (IIFE bundle) - `src/shidashi.scss` -\>
+`www/shidashi/css/shidashi.css` - `src/comments-standalone.js` -\>
+`www/shidashi/js/comments-standalone.js` -
+`src/comments-standalone.scss` -\>
+`www/shidashi/css/comments-standalone.css`
 
-Source maps are generated alongside each output. The build then runs
-`js/sync.mjs`, which copies `js/dist/shidashi/js/` and
-`js/dist/shidashi/css/`, and the images in `js/static/`, into the
-template’s `www/` in the R package
-(`inst/builtin-templates/bslib-bare/www/`), and
-`mcp-proxy/shidashi-proxy.mjs` into `inst/mcp-proxy/` and
-`pkg-py/src/shidashi/mcp-proxy/`. The copies are committed; never edit
-them by hand. The Python package’s build (`pkg-py/hatch_build.py`)
-copies the page files and `www/` of R’s bslib-bare template into the
-Python package; those copies are gitignored, so edit R’s files only.
-`node js/sync.mjs --check` lists the copies that differ from their
-sources. A sync does not overwrite copies that differ from each other,
-because that means a copy was changed (by hand, or by a merge): move the
-change into the source, or overwrite the copies with
-`node js/sync.mjs --force`. Any other build output (such as a font an
-SCSS [`url()`](https://rdrr.io/r/base/connections.html) pulls in) makes
-the sync fail until it is added to `COPIES` in `js/sync.mjs`.
+Source maps are generated alongside each output. The built files are
+committed; never edit them by hand. The Python package’s build
+(`pkg-py/hatch_build.py`) copies the page files and `www/` of R’s
+bslib-bare template into the Python package; those copies are
+gitignored, so edit R’s files only.
 
 ### Watch mode (for development)
 
 ``` bash
-cd js && npm run watch
+cd inst/builtin-templates/bslib-bare && npm run watch
 ```
 
 ### Install dependencies (first time only)
 
 ``` bash
-cd js && npm install
+cd inst/builtin-templates/bslib-bare && npm install
 ```
 
-**Always run `cd js && npm run build` (or `npm run build:js` from the
-repository root) after any changes to files under `js/src/`.** Do NOT
-use manual `node -e` or `npx esbuild` one-liners. After editing
-`mcp-proxy/shidashi-proxy.mjs` or `js/static/`, run `node js/sync.mjs`.
+**Always run `npm run build` there (or `npm run build:js` from the
+repository root) after any changes to files under `src/`.** Do NOT use
+manual `node -e` or `npx esbuild` one-liners.
 
 The `StreamViz` widget is built separately:
-`cd js/stream-viz && npm run build` writes
+`cd inst/stream-viz-src && npm run build` writes
 `inst/htmlwidgets/lib/stream-viz/stream_main.js`.
+
+After editing `inst/mcp-proxy/shidashi-proxy.mjs`, copy it to
+`pkg-py/src/shidashi/mcp-proxy/`; the `assets-check` workflow fails when
+the two differ.
 
 ## Key Architecture
 

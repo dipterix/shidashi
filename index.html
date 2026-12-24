@@ -76,21 +76,15 @@
 </td>
 </tr>
 <tr>
-<td><a href="pkg-py"><code>pkg-py/</code></a></td>
+<td><a href="https://github.com/dipterix/shidashi/tree/main/pkg-py" class="external-link"><code>pkg-py/</code></a></td>
 <td>the <code>Python</code> package (in progress, not on <code>PyPI</code> yet)</td>
-<td>see <a href="pkg-py/README.html"><code>pkg-py/README.md</code></a>
+<td>see <a href="https://github.com/dipterix/shidashi/blob/main/pkg-py/README.md" class="external-link"><code>pkg-py/README.md</code></a>
 </td>
 </tr>
 <tr>
-<td><a href="js"><code>js/</code></a></td>
-<td>the browser code both packages ship, built with <code>esbuild</code>
-</td>
-<td>for development only</td>
-</tr>
-<tr>
-<td><a href="mcp-proxy"><code>mcp-proxy/</code></a></td>
+<td><a href="https://github.com/dipterix/shidashi/tree/main/inst/mcp-proxy" class="external-link"><code>inst/mcp-proxy/</code></a></td>
 <td>the Claude plugin: the <code>MCP</code> stdio proxy and its skills</td>
-<td>in Claude Code: <code>/plugin marketplace add dipterix/shidashi</code>, then <code>/plugin install shidashi@shidashi</code> (see <a href="mcp-proxy/README.html"><code>mcp-proxy/README.md</code></a>)</td>
+<td>in Claude Code: <code>/plugin marketplace add dipterix/shidashi</code>, then <code>/plugin install shidashi@shidashi</code> (see <a href="https://github.com/dipterix/shidashi/tree/main/inst/mcp-proxy#readme" class="external-link">its <code>README</code></a>)</td>
 </tr>
 </tbody>
 </table>
@@ -151,8 +145,8 @@
 <h2 id="development">Development<a class="anchor" aria-label="anchor" href="#development"></a>
 </h2>
 <p>Set up once, from the repository root (<code>Python</code> 3.11 or newer):</p>
-<div class="sourceCode" id="cb6"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" tabindex="-1"></a><span class="ex">npm</span> <span class="at">--prefix</span> js ci</span>
-<span id="cb6-2"><a href="#cb6-2" tabindex="-1"></a><span class="ex">npm</span> <span class="at">--prefix</span> js/stream-viz ci</span>
+<div class="sourceCode" id="cb6"><pre class="sourceCode sh"><code class="sourceCode bash"><span id="cb6-1"><a href="#cb6-1" tabindex="-1"></a><span class="ex">npm</span> <span class="at">--prefix</span> inst/builtin-templates/bslib-bare ci</span>
+<span id="cb6-2"><a href="#cb6-2" tabindex="-1"></a><span class="ex">npm</span> <span class="at">--prefix</span> inst/stream-viz-src ci</span>
 <span id="cb6-3"><a href="#cb6-3" tabindex="-1"></a><span class="ex">python3</span> <span class="at">-m</span> venv .venv</span>
 <span id="cb6-4"><a href="#cb6-4" tabindex="-1"></a><span class="ex">.venv/bin/pip</span> install <span class="at">-e</span> <span class="st">".[dev]"</span>     <span class="co"># Windows: .venv\Scripts\pip</span></span>
 <span id="cb6-5"><a href="#cb6-5" tabindex="-1"></a><span class="ex">Rscript</span> <span class="at">-e</span> <span class="st">'devtools::install_dev_deps(".")'</span></span></code></pre></div>
@@ -175,7 +169,7 @@
 </tr>
 <tr>
 <td><code>npm run build:js</code></td>
-<td>the <code>js/</code> and <code>js/stream-viz/</code> bundles, copied into <code>inst/</code>
+<td>the browser code of the <code>bslib-bare</code> template and of the <code>stream-viz</code> widget, into <code>inst/</code>
 </td>
 </tr>
 <tr>
@@ -198,12 +192,7 @@
 <tr>
 <td><code>npm test</code></td>
 <td>
-<code>test:js</code>, then <code>test:r</code>, then <code>test:py</code>; stops at the first failure</td>
-</tr>
-<tr>
-<td><code>npm run test:js</code></td>
-<td>
-<code>node js/sync.mjs --check</code>: the copies in the packages match their sources</td>
+<code>test:r</code>, then <code>test:py</code>; stops at the first failure</td>
 </tr>
 <tr>
 <td><code>npm run test:r</code></td>
@@ -217,11 +206,11 @@
 </tr>
 </tbody>
 </table>
-<p>The <code>Python</code> steps run in the active virtual environment, or else in <code>.venv</code> (through <code>tools/venv.mjs</code>), so it need not be active. To run the <code>Python</code> tools by hand, activate it first (<code>source .venv/bin/activate</code>; Windows: <code>.venv\Scripts\activate</code>): <code>pyright</code> looks up imports with the <code>python</code> it finds first. The root <code>package.json</code> holds only these scripts; it has no dependencies to install. For interactive work in <code>R</code>, use <code>devtools::load_all(".")</code>; for a full <code>R CMD check</code>, <code>devtools::check(".")</code>.</p>
-<p>Browser code: edit <code>js/src/</code>, then run <code>npm run build:js</code>. The build copies the bundle into the <code>R</code> package (<code>js/sync.mjs</code>); commit the copies with the sources.</p>
+<p>The <code>Python</code> steps run in the active virtual environment, or else in <code>.venv</code> (through <code>devs/tools/venv.mjs</code>), so it need not be active. To run the <code>Python</code> tools by hand, activate it first (<code>source .venv/bin/activate</code>; Windows: <code>.venv\Scripts\activate</code>): <code>pyright</code> looks up imports with the <code>python</code> it finds first. The root <code>package.json</code> holds only these scripts; it has no dependencies to install. For interactive work in <code>R</code>, use <code>devtools::load_all(".")</code>; for a full <code>R CMD check</code>, <code>devtools::check(".")</code>.</p>
+<p>Browser code: edit <code>inst/builtin-templates/bslib-bare/src/</code>, then run <code>npm run build:js</code>. The build writes into the template’s <code>www/shidashi/</code>; commit the built files with the sources.</p>
 <p>The <code>bslib-bare</code> template has one copy in the repository, the <code>R</code> package’s (<code>inst/builtin-templates/bslib-bare/</code>). The <code>Python</code> package runs its page files and <code>www/</code> as they are: its build (<code>pkg-py/hatch_build.py</code>, files listed in <code>pyproject.toml</code>) copies them into the package at every <code>pip install</code> and <code>python -m build</code>, and the copies are gitignored. An editable install (<code>pip install -e .</code>) keeps the copies of its last build: after editing those files or rebuilding the bundle, run it again (<code>pytest</code> fails until you do).</p>
-<p>Images (<code>js/static/</code>) and the proxy (<code>mcp-proxy/shidashi-proxy.mjs</code>) have one source each, too: after editing them, run <code>node js/sync.mjs</code>. To list copies that differ from their sources, run <code>node js/sync.mjs --check</code>. A sync does not overwrite copies that differ from each other, because that means a copy was changed (by hand, or by a merge): move the change into its source, or overwrite the copies with <code>node js/sync.mjs --force</code>.</p>
-<p>Versions: the <code>R</code> package is tagged <code>vX.Y.Z</code> and the <code>Python</code> package <code>py/vX.Y.Z</code>. The Claude plugin has its own version, in <code>mcp-proxy/.claude-plugin/plugin.json</code>, raised when the proxy or the plugin files change.</p>
+<p>The <code>Python</code> package has a committed copy of the <code>MCP</code> proxy: after editing <code>inst/mcp-proxy/shidashi-proxy.mjs</code>, copy it to <code>pkg-py/src/shidashi/mcp-proxy/</code>. The <code>assets-check</code> job on <code>GitHub</code> fails when the two differ, or when the committed browser code is not what its sources build.</p>
+<p>Versions: the <code>R</code> package is tagged <code>vX.Y.Z</code> and the <code>Python</code> package <code>py/vX.Y.Z</code>. The Claude plugin has its own version, in <code>inst/mcp-proxy/.claude-plugin/plugin.json</code>, raised when the proxy or the plugin files change.</p>
 </div>
 <div class="section level2">
 <h2 id="contribute">Contribute<a class="anchor" aria-label="anchor" href="#contribute"></a>
@@ -231,7 +220,7 @@
 <div class="section level2">
 <h2 id="license">License<a class="anchor" aria-label="anchor" href="#license"></a>
 </h2>
-<p>MIT, see <a href="LICENSE.html"><code>LICENSE.md</code></a>.</p>
+<p>MIT, see <a href="https://github.com/dipterix/shidashi/blob/main/LICENSE.md" class="external-link"><code>LICENSE.md</code></a>.</p>
 </div>
 </div>
   </main><aside class="col-md-3"><div class="links">
